@@ -24,7 +24,7 @@
       "type": "number",
       "title": "Image density",
       "description": "PNG pixels per terminal column (mmdc draws at scale 2). Lower: bigger diagrams; higher: smaller. A diagram never grows past the terminal's width.",
-      "default": 16
+      "default": 12
     },
     "autoSwitch": {
       "type": "boolean",

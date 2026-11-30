@@ -253,7 +253,7 @@ async function drawOne($: EngineInterface, e: Parameters<EngineInterface['ui']['
 export const register: Register = (on, options) => {
   const view: View = options.view === 'image' ? 'image' : 'text'
   const mmdc = String(options.mmdc || 'mmdc')
-  const density = Math.max(1, Number(options.density) || 16)
+  const density = Math.max(1, Number(options.density) || 12)
   const themes: Themes = {
     autoSwitch: options.autoSwitch !== false,
     light: String(options.lightTheme || 'redux-color'),
