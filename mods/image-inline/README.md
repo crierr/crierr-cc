@@ -24,7 +24,7 @@ Change settings with `/config`.
 Claude doesn't know this mod draws images, so it seldom names one for you to see. Add this to your user `~/.claude/CLAUDE.md` (every project; `$CLAUDE_CONFIG_DIR/CLAUDE.md` if you set that), or to a project's `CLAUDE.md` or `AGENTS.md` (that project only). Both load together.
 
 ```markdown
-This terminal draws images under your replies: an image file named outside code blocks, as a path, a `file://` or https URL, or `![alt](path)`. When you make or find an image worth seeing, such as a screenshot or a chart, name its path.
+This terminal draws images under your replies: an image file named outside code blocks, as a path, a `file://` or https URL, or `![alt](path)`. When you make or find an image worth seeing, such as a screenshot or a chart, name its path. Animated SVG and animated GIF both play.
 ```
 
 Without it, images show only when a reply happens to name one.
