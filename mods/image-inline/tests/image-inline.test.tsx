@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { cells, findImages, gifDelays, hash, isAnimatedSvg, loopMs, pngSize } from '../hooks/register'
+import { cells, findImages, gifDelays, hash, isAnimatedSvg, loopMs, paragraphEnd, pngSize } from '../hooks/register'
 
 // A PNG's first 24 bytes: signature, IHDR length and type, then 640 by 480.
 const HEAD = btoa('\x89PNG\r\n\x1a\n' + String.fromCharCode(0, 0, 0, 13) + 'IHDR' + String.fromCharCode(0, 0, 2, 128, 0, 0, 1, 224))
@@ -19,6 +19,13 @@ test('finds markdown images, URLs and bare paths, once each, outside fenced code
   expect(findImages('logo.svg, photo.AVIF and icon.svgz')).toEqual(['logo.svg', 'photo.AVIF'])
   expect(findImages('a.png then ![b](b.png) then https://x.io/c.png')).toEqual(['a.png', 'b.png', 'https://x.io/c.png'])
   expect(findImages('file:///Users/me/My%20Pic.png')).toEqual(['file:///Users/me/My%20Pic.png'])
+})
+
+test('a paragraph ends at a blank line or a fence, else at the text end', async () => {
+  const text = 'a.png and\nmore\n\nnext\n```\ncode\n```'
+  expect(paragraphEnd(text, 0)).toBe(text.indexOf('\n\n'))
+  expect(paragraphEnd(text, text.indexOf('next'))).toBe(text.indexOf('\n```'))
+  expect(paragraphEnd('only a.png', 0)).toBe(10)
 })
 
 test('reads a PNG size, refuses other bytes, and fits it to the rows', async () => {
@@ -144,6 +151,16 @@ test('local only never fetches, and other surfaces draw the reply alone', { opti
   await settle()
   expect(await desk.find({ type: 'Image' })).toBe(undefined)
   await desk.unmount()
+})
+
+test('each image is drawn right after the paragraph that names it', async ($, on) => {
+  world(on, { '/proj/a.png': HEAD, '/proj/b.png': HEAD })
+  const ui = await $.ui.mount({ ...reply('First a.png here.\n\nMiddle text.\n\nThen b.png.\n\nThe end.'), surface: 'terminal' })
+  await settle()
+  const kids = ((await ui.drawn()) as { children: { type: string; children?: { type?: string; children?: { props?: { source?: { file: string } } }[] }[] }[] }).children
+  // The engine's text, a, the engine's text, b, the engine's text: three pieces of the reply around the two images.
+  expect(kids.map(k => k.type === 'engine' || k.children![0]!.type === 'engine' ? 'text' : k.children![0]!.children![0]!.props!.source!.file)).toEqual(['text', '/proj/a.png', 'text', '/proj/b.png', 'text'])
+  await ui.unmount()
 })
 
 test('at most maxImages per block', { options: { maxImages: 1 } }, async ($, on) => {

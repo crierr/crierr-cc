@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import type { Shot } from '../types'
 
@@ -14,27 +14,39 @@ const URL_RE = new RegExp(String.raw`\b(?:https?|file)://[^\s<>()\`'"]+?${EXT}(?
 const PATH_RE = new RegExp(String.raw`(?:^|[\s(\`'"])((?:~|\.{1,2})?/?(?:[\w@%+=:,.-]+/)*[\w@%+=:,.-]+${EXT})(?=[\s)\`'".,;:!?]|$)`, 'gim')
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 
-/** The images markdown names, in order, once each: markdown images, URLs, then bare paths. Fenced code is skipped. */
-export function findImages(text: string): string[] {
-  const prose: string[] = []
+/** The images markdown names, once each, by where each first appears: markdown images, URLs, then bare paths. Fenced code is skipped. */
+export function imageSpots(text: string): Map<string, number> {
+  // Fenced lines and each pass's hits are blanked with as many spaces, so every index stays the text's own.
+  const blank = (s: string) => ' '.repeat(s.length)
   let fence = ''
-  for (const line of text.split('\n')) {
+  const body = text.split('\n').map(line => {
     const run = FENCE.exec(line)?.[1]
     if (fence) {
       if (run && run[0] === fence[0] && run.length >= fence.length) fence = ''
-    } else if (run) fence = run
-    else prose.push(line)
-  }
-  const body = prose.join('\n')
-  // Each pass blanks what it took with as many spaces, so every index stays the text's own.
+      return blank(line)
+    }
+    if (run) fence = run
+    return run ? blank(line) : line
+  }).join('\n')
   const hits: [number, string][] = []
-  const blank = (s: string) => ' '.repeat(s.length)
   for (const m of body.matchAll(MARKDOWN)) hits.push([m.index, m[1]!])
   const rest = body.replace(MARKDOWN, blank)
   for (const m of rest.matchAll(URL_RE)) hits.push([m.index, m[0]])
   for (const m of rest.replace(URL_RE, blank).matchAll(PATH_RE)) hits.push([m.index, m[1]!])
   const ends = new RegExp(`${EXT}(?:\\?.*)?$`, 'i')
-  return [...new Set(hits.sort((a, b) => a[0] - b[0]).map(h => h[1]))].filter(s => ends.test(s))
+  const spots = new Map<string, number>()
+  for (const [at, target] of hits.sort((a, b) => a[0] - b[0])) if (ends.test(target) && !spots.has(target)) spots.set(target, at)
+  return spots
+}
+
+/** The images markdown names, in order, once each. */
+export const findImages = (text: string) => [...imageSpots(text).keys()]
+
+/** Where the paragraph holding `at` ends: before the next blank line or fence line, else the text's end. */
+export function paragraphEnd(text: string, at: number) {
+  const re = /\n(?=[ \t]*(?:\n|$)| {0,3}(?:`{3,}|~{3,}))/g
+  re.lastIndex = at
+  return re.exec(text)?.index ?? text.length
 }
 
 export const isWeb = (target: string) => /^https?:\/\//i.test(target)
@@ -265,23 +277,29 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    const row = await next(e)
     // Only the terminal has Image.
-    if (e.surface !== 'terminal') return row
-    const targets = findImages(e.props.text).filter(t => web !== 'local only' || !isWeb(t))
-    if (!targets.length) return row
+    if (e.surface !== 'terminal') return next(e)
+    const spots = imageSpots(e.props.text)
+    const targets = [...spots.keys()].filter(t => web !== 'local only' || !isWeb(t))
+    if (!targets.length) return next(e)
     const { Box, Text, Button, Image, Link } = $.ui.resolve(e)
     const [have, ok] = await Promise.all([read($, shots), read($, allowed)])
     const cols = Math.max(10, (e.viewport?.columns ?? 80) - 4)
-    const drawn = []
+    // Each image is drawn after the paragraph that names it: drawn, by where that paragraph ends.
+    const drawn = new Map<number, RenderChildren[]>()
+    let count = 0
     for (const target of targets) {
-      if (drawn.length >= maxImages) break
+      if (count >= maxImages) break
+      const at = paragraphEnd(e.props.text, spots.get(target)!)
+      const list = drawn.get(at) ?? []
+      drawn.set(at, list)
+      const push = (el: RenderChildren) => (list.push(el), count++)
       const key = hash(target)
       const shot = have[key]
       if (shot && 'missing' in shot) continue
       const label = <Text dimColor>{target}</Text>
       if (!shot && isWeb(target) && web === 'ask' && !ok[key]) {
-        drawn.push(
+        push(
           <Box flexDirection="column">
             {label}
             <Button
@@ -299,18 +317,18 @@ export const register: Register = (on, options) => {
       if (!shot) {
         void prepare($, target)
         // A local path waits silently: most turn out to be files, and one that isn't draws nothing.
-        if (isWeb(target)) drawn.push(<Box flexDirection="column">{label}<Text dimColor>Loading image…</Text></Box>)
+        if (isWeb(target)) push(<Box flexDirection="column">{label}<Text dimColor>Loading image…</Text></Box>)
         continue
       }
       if ('error' in shot) {
-        drawn.push(<Box flexDirection="column">{label}<Text dimColor>{`No preview: ${shot.error}`}</Text></Box>)
+        push(<Box flexDirection="column">{label}<Text dimColor>{`No preview: ${shot.error}`}</Text></Box>)
         continue
       }
       const { columns, rows } = cells(shot.width, shot.height, cols, maxRows)
       // The original, not shot.file: a converted or downloaded PNG is deleted when the session ends.
       if (shot.frames) play($, e.requestId, `img-${key}`, shot.frames)
       const where = isWeb(target) ? target : await localPath($, target)
-      drawn.push(
+      push(
         <Box flexDirection="column">
           <Image key={`img-${key}`} source={{ file: shot.file, format: 'png', generation: shot.generation }} columns={columns} rows={rows} alt={`Image: ${target} (the terminal can't show images here)`} />
           <Box gap={2}>
@@ -338,14 +356,22 @@ export const register: Register = (on, options) => {
         </Box>,
       )
     }
-    if (!drawn.length) return row
-    return (
-      <Box flexDirection="column">
-        {row}
-        <Box flexDirection="column" paddingLeft={2} marginTop={1} gap={1}>
-          {drawn}
-        </Box>
-      </Box>
-    )
+    // The reply's text, cut after each paragraph with images; every piece drawn by the engine, so its own hooks (fences, links) still apply.
+    const text = e.props.text
+    const piece = async (from: number, to: number) => {
+      const drawing = await next({ ...e, props: { ...e.props, text: text.slice(from, to).replace(/^\n+/, ''), isFirstOfReply: e.props.isFirstOfReply && from === 0 } })
+      // A later piece has no bullet column, so it gets the reply's 2-column indent here.
+      return from === 0 ? drawing : <Box paddingLeft={2}>{drawing}</Box>
+    }
+    const parts = []
+    let from = 0
+    for (const [at, list] of [...drawn].filter(d => d[1].length).sort((a, b) => a[0] - b[0])) {
+      parts.push(await piece(from, at))
+      parts.push(<Box flexDirection="column" paddingLeft={2} marginTop={1} gap={1}>{list}</Box>)
+      from = at
+    }
+    if (!parts.length) return next(e)
+    if (text.slice(from).trim()) parts.push(await piece(from, text.length))
+    return <Box flexDirection="column">{parts}</Box>
   })
 }
