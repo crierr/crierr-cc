@@ -37,7 +37,7 @@ Without it, images show only when a reply happens to name one.
 
 - Finds markdown images (`![alt](…)`), `file://` and `http(s)://` URLs, and bare or relative paths (`~/…`, `./…`). Paths in fenced code blocks are skipped.
 - Formats: PNG, JPEG, GIF, WebP, AVIF and SVG. Non-PNG files are converted with macOS `sips`, so on other systems only PNG shows.
-- Animated GIFs play, at their own frame delays. Animated SVGs (SMIL `<animate…>`/`<set>` or CSS `@keyframes`) play too: one headless Chrome run draws up to 60 frames of the loop (its longest duration, 2 s when unknown, 10 s at most). The SVG's own scripts and network loads are blocked while it is drawn.
+- Animated GIFs play, at their own frame delays. Animated SVGs (SMIL `<animate…>`/`<set>` or CSS `@keyframes`) play too: one headless Chrome run draws up to 64 frames of the loop (its longest duration, 2 s when unknown, 10 s at most). The SVG's own scripts and network loads are blocked while it is drawn.
 - A path that leads to no file draws nothing.
 - Images named in one paragraph (or one list or table) are drawn together after it.
 - Web images wait behind a **Load image from …** button by default. Loading downloads with `curl` (20 MB and 20 s limits).
