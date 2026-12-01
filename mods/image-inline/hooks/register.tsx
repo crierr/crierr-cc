@@ -117,7 +117,8 @@ export const gifDelays = (out: string) => out.trim().split('\n').filter(Boolean)
 
 const FPS = 20
 const MAX_FRAMES = 60
-const CELL_PX = 480
+// Frames at the SVG's own size up to this, so they aren't stretched blurry; 64 frames of 1024 square take about 4 s to draw and cut.
+const CELL_PX = 1024
 
 /** A headless Chrome to draw SVG frames: Playwright's headless shell, else Google Chrome; '' when neither. */
 async function chrome($: EngineInterface) {
@@ -132,6 +133,8 @@ async function chrome($: EngineInterface) {
 async function animate($: EngineInterface, src: string, base: string, isSvg: boolean): Promise<Shot | null> {
   try {
     let delays: number[]
+    // An SVG's own size, not its smaller frames': the terminal stretches the frames to it.
+    let size: { width: number; height: number } | undefined
     if (atob(await head($, src)).startsWith('GIF8')) {
       delays = gifDelays((await $.process.run(['magick', 'identify', '-format', '%T\n', src], { timeoutMs: 30_000 })).stdout)
       if (delays.length < 2) return null
@@ -140,9 +143,10 @@ async function animate($: EngineInterface, src: string, base: string, isSvg: boo
     } else {
       if (!isSvg) return null
       const svg = await $.fs.read(src)
-      const size = isAnimatedSvg(svg) && (await readSize($, `${base}.png`))
-      const bin = size && (await chrome($))
-      if (!size || !bin) return null
+      const found = isAnimatedSvg(svg) && (await readSize($, `${base}.png`))
+      const bin = found && (await chrome($))
+      if (!found || !bin) return null
+      size = found
       const loop = loopMs(svg)
       const scale = Math.min(1, CELL_PX / Math.max(size.width, size.height))
       const [w, h] = [Math.max(1, Math.round(size.width * scale)), Math.max(1, Math.round(size.height * scale))]
@@ -165,7 +169,7 @@ async function animate($: EngineInterface, src: string, base: string, isSvg: boo
       delays = Array.from({ length: n }, () => loop / n)
     }
     const frames = delays.map((ms, i) => ({ file: `${base}-${String(i).padStart(3, '0')}.png`, ms }))
-    return { ...(await pngFile($, frames[0]!.file)), frames }
+    return { ...(await pngFile($, frames[0]!.file)), ...size, frames }
   } catch {
     return null // no magick, no Chrome, or a file they choke on: the still shows instead
   }

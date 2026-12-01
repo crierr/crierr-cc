@@ -4,6 +4,8 @@ import { cells, findImages, gifDelays, hash, isAnimatedSvg, loopMs, paragraphEnd
 
 // A PNG's first 24 bytes: signature, IHDR length and type, then 640 by 480.
 const HEAD = btoa('\x89PNG\r\n\x1a\n' + String.fromCharCode(0, 0, 0, 13) + 'IHDR' + String.fromCharCode(0, 0, 2, 128, 0, 0, 1, 224))
+// The same, 240 by 180: a frame smaller than its SVG.
+const SMALL = btoa('\x89PNG\r\n\x1a\n' + String.fromCharCode(0, 0, 0, 13) + 'IHDR' + String.fromCharCode(0, 0, 0, 240, 0, 0, 0, 180))
 const JPEG = btoa('\xff\xd8\xff\xe0' + '\0'.repeat(20))
 
 test('finds markdown images, URLs and bare paths, once each, outside fenced code', async () => {
@@ -65,7 +67,7 @@ function world(on: On, files: Files, curl = { exitCode: 0, stdout: 'image/png', 
     if (e.argv[0] === 'sips' && out) files[out] = HEAD
     // magick writing frames: a GIF's are counted by identify below (3), an SVG sheet's by its tiles.
     const pattern = e.argv[0] === 'magick' && e.argv.at(-1)?.includes('%03d') ? e.argv.at(-1)! : undefined
-    if (pattern) for (let i = 0; i < (e.argv.includes('-crop') ? 20 : 3); i++) files[pattern.replace('%03d', String(i).padStart(3, '0'))] = HEAD
+    if (pattern) for (let i = 0; i < (e.argv.includes('-crop') ? 20 : 3); i++) files[pattern.replace('%03d', String(i).padStart(3, '0'))] = e.argv.includes('-crop') ? SMALL : HEAD
     if (e.argv[0] === 'mv') files[e.argv[3]!] = files[e.argv[2]!]!
     const stdout = e.argv[1] === 'identify' ? '5\n0\n3\n' : e.argv[0] === 'sh' ? '/x/chrome\n' : ''
     const r = e.argv[0] === 'curl' ? curl : { exitCode: 0, stdout, stderr: '' }
@@ -207,14 +209,16 @@ test('an animated SVG is drawn by one Chrome run into a sheet of frames; a still
   const base = `/tmp-x/claude-image-inline/s1-${hash('orbit.svg')}`
   const runs = argv.filter(a => a[0] === '/x/chrome')
   expect(runs.length).toBe(1)
-  // HEAD is 640 by 480: scaled to 480 by 360 a frame, 20 frames (1 s at 20 fps) in a 5 by 4 grid.
-  expect(runs[0]).toContain('--window-size=2400,1440')
+  // HEAD is 640 by 480: a frame at that size, 20 frames (1 s at 20 fps) in a 5 by 4 grid.
+  expect(runs[0]).toContain('--window-size=3200,1920')
   expect(runs[0]).toContain(`file://${base}.html`)
   const page = writes[`${base}.html`]!
   expect(page.split('<animate ').length - 1).toBe(20)
   expect(page).toMatch(/script-src 'nonce-[^']+'/)
-  expect(argv.find(a => a.includes('-crop'))).toEqual(['magick', `${base}.sheet.png`, '-crop', '480x360', '+repage', `${base}-%03d.png`])
+  expect(argv.find(a => a.includes('-crop'))).toEqual(['magick', `${base}.sheet.png`, '-crop', '640x480', '+repage', `${base}-%03d.png`])
   const images = await ui.findAll({ type: 'Image' })
   expect(images.map(i => (i.props.source as { file: string }).file)).toEqual([`${base}-000.png`, `/tmp-x/claude-image-inline/s1-${hash('still.svg')}.png`])
+  // Sized as the SVG's 640 by 480 still, not its 240 by 180 frames (30 by 12).
+  expect(images[0]!.props).toMatchObject({ columns: 53, rows: 20 })
   await ui.unmount()
 })
