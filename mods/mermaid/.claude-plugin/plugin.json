@@ -1,6 +1,6 @@
 {
   "name": "mermaid",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Draws ```mermaid blocks of a reply, and the .mmd files it names, in place in the terminal (lovely-mermaid or mermaid-cli)",
   "types": "./types/index.d.ts",
   "userConfig": {

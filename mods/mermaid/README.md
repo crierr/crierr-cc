@@ -47,7 +47,7 @@ Each finished diagram is drawn where its block was (in the desktop and other app
 | Image dark theme | `dark`, `neo-dark`, `redux-dark`, `redux-dark-color` | `redux-dark-color` |
 | Image theme | any of the above, used when auto switch is off | `default` |
 
-- Text view uses [lovely-mermaid](https://github.com/badlogic/pi-mono), bundled. A sideways flowchart that is too wide is redrawn top to bottom.
+- Text view uses [lovely-mermaid](https://github.com/badlogic/pi-mono), bundled. A sideways flowchart that is too wide is redrawn top to bottom, in image view too when that draws it bigger.
 - Image view needs mermaid-cli: `npm i -g @mermaid-js/mermaid-cli`. PNGs go to `$TMPDIR/claude-mermaid/` and are deleted when the session ends.
 
 [← all mods](../../README.md)

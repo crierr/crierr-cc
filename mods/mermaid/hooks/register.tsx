@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Diagram, Picture, Themes, View } from '../types'
+import type { Diagram, Picture, Shown, Themes, View } from '../types'
 import { render } from './vendor/lovely-mermaid.js'
 
 /** The PNGs, one per diagram source, by `hash(source)`. */
@@ -134,25 +134,28 @@ async function folder($: EngineInterface) {
 /** One session's source and PNG: every session shares the folder. */
 async function sessionFiles($: EngineInterface, sessionId: string) {
   const base = `${await folder($)}/${sessionId}`
-  return { input: `${base}.mmd`, output: `${base}.png` }
+  return { input: `${base}.mmd`, output: `${base}.png`, config: `${base}.json` }
 }
 
 async function removeFiles($: EngineInterface, sessionId: string) {
-  const { input } = await sessionFiles($, sessionId)
-  const pngs = Object.values(await read($, inline)).flatMap(p => ('file' in p ? [p.file] : []))
-  await $.process.run(['rm', '-f', input, ...pngs]).catch(() => undefined)
+  const { input, config } = await sessionFiles($, sessionId)
+  const pngs = Object.values(await read($, inline)).flatMap(p => ('file' in p ? [p.file, ...(p.down ? [p.down.file] : [])] : []))
+  await $.process.run(['rm', '-f', input, config, ...pngs]).catch(() => undefined)
 }
 
 // puppeteer starts Chrome in its own process group, so a SIGKILLed mmdc (the timeout's last resort, or Claude Code going)
 // orphans it; over a pipe instead of a socket, Chrome exits when mmdc's end closes. On stdin, not a file: a shared
 // temp folder (no TMPDIR) would let another user swap in launch options, executablePath included.
 const PUPPETEER = JSON.stringify({ pipe: true })
+// Natural size: else mermaid fits a diagram to an 800 px page, so a wide one is shrunk before the terminal shrinks it again.
+const NATURAL = JSON.stringify(Object.fromEntries(['flowchart', 'sequence', 'class', 'state', 'er', 'gantt', 'journey', 'gitGraph', 'pie', 'mindmap', 'timeline'].map(k => [k, { useMaxWidth: false }])))
 
 /** Runs mmdc on `source` into `output`: the picture, or why there is none. */
-async function mmdcPicture($: EngineInterface, mmdc: string, source: string, look: string, input: string, output: string): Promise<Picture> {
+async function mmdcPicture($: EngineInterface, mmdc: string, source: string, look: string, input: string, output: string, config: string): Promise<Picture> {
   try {
     await $.fs.write(input, source)
-    const run = await $.process.run([mmdc, '-i', input, '-o', output, '-p', '/dev/stdin', '-t', look, '-b', 'transparent', '-s', '2', '-q'], { stdin: PUPPETEER, timeoutMs: 60_000 })
+    await $.fs.write(config, NATURAL)
+    const run = await $.process.run([mmdc, '-i', input, '-o', output, '-p', '/dev/stdin', '-t', look, '-b', 'transparent', '-s', '2', '-q', '-c', config], { stdin: PUPPETEER, timeoutMs: 60_000 })
     if (run.exitCode !== 0) throw new Error(run.stderr.trim().split('\n').pop() || `${mmdc} exited ${run.exitCode}`)
     const { base64 } = await $.fs.read(output, { as: 'bytes', offset: 16, length: 8 })
     return { source, theme: look, file: output, ...pngSize(base64), generation: Date.now() }
@@ -161,14 +164,26 @@ async function mmdcPicture($: EngineInterface, mmdc: string, source: string, loo
   }
 }
 
-/** Makes the PNG of one inline diagram, unless it has one (or an error) already. */
-function makeInline($: EngineInterface, mmdc: string, themes: Themes, source: string) {
+/** The picture to show: the top-to-bottom one when it draws bigger in the terminal than the sideways one. */
+export function pick(pic: Shown, cols: number, maxRows: number, density: number): Shown {
+  const scale = (p: Shown) => cells(p.width, p.height, cols, maxRows, density).columns / p.width
+  return pic.down && scale(pic.down) > scale(pic) ? pic.down : pic
+}
+
+/** Makes the PNG of one inline diagram, unless it has one (or an error) already; a sideways flowchart too wide for `cols` is also made top to bottom. */
+function makeInline($: EngineInterface, mmdc: string, themes: Themes, source: string, cols: number, density: number) {
   const key = hash(source)
   return (queue = queue.then(async () => {
     // shortcut: a theme change keeps the PNGs already made; new diagrams take the new theme.
     if ((await read($, inline))[key]?.source === source) return
-    const { input, output } = await sessionFiles($, await $.session.id())
-    const made = await mmdcPicture($, mmdc, source, await mermaidTheme($, themes), input, output.replace(/\.png$/, `-${key}.png`))
+    const { input, output, config } = await sessionFiles($, await $.session.id())
+    const look = await mermaidTheme($, themes)
+    const made = await mmdcPicture($, mmdc, source, look, input, output.replace(/\.png$/, `-${key}.png`), config)
+    // shortcut: decided at the width the diagram was first drawn at; a terminal widened later keeps the turned one too.
+    if ('file' in made && made.width / density > cols && SIDEWAYS.test(source)) {
+      const down = await mmdcPicture($, mmdc, source.replace(SIDEWAYS, '$1TD'), look, input, output.replace(/\.png$/, `-${key}-td.png`), config)
+      if ('file' in down) made.down = { file: down.file, width: down.width, height: down.height }
+    }
     await update($, inline, all => ({ ...all, [key]: made }))
   }))
 }
@@ -203,8 +218,10 @@ async function drawOne($: EngineInterface, e: Parameters<EngineInterface['ui']['
   const cols = Math.max(20, (e.viewport?.columns ?? 80) - 2)
   const isImage = e.surface === 'terminal' && view === 'image'
   const pic = isImage ? (await read($, inline))[hash(source)] : undefined
+  const maxRows = Math.max(4, Math.floor((e.viewport?.rows ?? 38) * 0.8)) // 80% of the terminal: the rest for the link, prompt, status line and spinner
   if (pic && 'file' in pic && e.surface === 'terminal') {
-    const file = pic.file
+    const shown = pick(pic, cols, maxRows, density)
+    const file = shown.file
     const { Image, Link } = $.ui.resolve(e)
     // The icon is a file:// hyperlink, so Rex's Quick Look previews the PNG; the word is the button.
     const openButton = (
@@ -225,10 +242,10 @@ async function drawOne($: EngineInterface, e: Parameters<EngineInterface['ui']['
       </Button>
       </Box>
     )
-    const { columns, rows } = cells(pic.width, pic.height, cols, Math.max(4, Math.floor((e.viewport?.rows ?? 38) * 0.8)), density) // 80% of the terminal: the rest for the link, prompt, status line and spinner
+    const { columns, rows } = cells(shown.width, shown.height, cols, maxRows, density)
     return (
       <Box flexDirection="column">
-        <Image source={{ file: pic.file, format: 'png', generation: pic.generation }} columns={columns} rows={rows} alt="Mermaid diagram (the terminal can't show images here)" />
+        <Image source={{ file, format: 'png', generation: pic.generation }} columns={columns} rows={rows} alt="Mermaid diagram (the terminal can't show images here)" />
         <Box gap={2}>
           {openButton}
           {copyButton}
@@ -239,7 +256,7 @@ async function drawOne($: EngineInterface, e: Parameters<EngineInterface['ui']['
       </Box>
     )
   }
-  if (isImage && !pic) void makeInline($, mmdc, themes, source)
+  if (isImage && !pic) void makeInline($, mmdc, themes, source, cols, density)
   const { art } = fit(source, cols)
   if (!art || art.width > cols) return null
   return (

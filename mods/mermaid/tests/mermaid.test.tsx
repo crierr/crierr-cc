@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { cells, fit, hash, mermaidBlocks, mmdFiles, pngSize } from '../hooks/register'
+import { cells, fit, hash, mermaidBlocks, mmdFiles, pick, pngSize } from '../hooks/register'
 
 const REPLY = ['Here:', '```mermaid', 'flowchart LR', '  A[Start] --> B[End]', '```', 'Done.', '']
 
@@ -31,6 +31,21 @@ test('reads a PNG size and fits it to the terminal', async () => {
   // density: a small picture keeps its size, a big one still fits the terminal
   expect(cells(320, 160, 80, 100, 16)).toEqual({ columns: 20, rows: 5 })
   expect(cells(3200, 1600, 80, 100, 16)).toEqual({ columns: 80, rows: 20 })
+})
+
+test('a sideways picture shrunk past the top-to-bottom one gives way to it', () => {
+  const down = { file: 'td.png', width: 400, height: 600 }
+  const wide = { file: 'lr.png', width: 3000, height: 200, down }
+  expect(pick(wide, 40, 10, 12).file).toBe('td.png') // 40 columns for 3000 px, against 13 for 400
+  expect(pick({ ...wide, width: 900 }, 40, 10, 12).file).toBe('lr.png') // 40 for 900 beats the tall one, held to 10 rows
+  expect(pick({ file: 'lr.png', width: 3000, height: 200 }, 40, 10, 12).file).toBe('lr.png') // no turned one made
+})
+
+test('inline image: a sideways flowchart too wide is also made top to bottom', { options: { view: 'image', density: 1 } }, async ($, on) => {
+  const { argv } = imageWorld(on)
+  const ui = await drawImage($)
+  expect(argv.map(a => a[4])).toEqual([expect.stringMatching(/-[a-z0-9]+\.png$/), expect.stringMatching(/-[a-z0-9]+-td\.png$/)])
+  await ui.unmount()
 })
 
 function imageWorld(on: On, run = { exitCode: 0, stderr: '' }, theme = 'dark', appearance = '') {
@@ -149,7 +164,7 @@ test('inline image: one PNG per diagram, drawn in the fence', { options: { view:
   on('ui.copy', (_$, c) => { copied = c.text; return { value: { isCopied: true } } })
   const { argv, writes, stdins } = imageWorld(on)
   const ui = await drawImage($)
-  expect(writes).toEqual(['/tmp-x/claude-mermaid/s1.mmd'])
+  expect(writes).toEqual(['/tmp-x/claude-mermaid/s1.mmd', '/tmp-x/claude-mermaid/s1.json'])
   // over a pipe, Chrome exits with mmdc: a killed run leaves no orphan browser
   expect(JSON.parse(stdins[0] ?? '')).toEqual({ pipe: true })
   expect(argv[0]?.[4]).toMatch(/^\/tmp-x\/claude-mermaid\/s1-[a-z0-9]+\.png$/)
@@ -189,7 +204,7 @@ test("a session's files are its own and go when it ends", IMAGE, async ($, on) =
   await ui.unmount()
   const png = argv[0]?.[4]
   await $.session.end({ reason: 'other', sessionId: 's1' } as Parameters<typeof $.session.end>[0])
-  expect(argv.at(-1)).toEqual(['rm', '-f', '/tmp-x/claude-mermaid/s1.mmd', png])
+  expect(argv.at(-1)).toEqual(['rm', '-f', '/tmp-x/claude-mermaid/s1.mmd', '/tmp-x/claude-mermaid/s1.json', png])
 })
 
 test('finds the .mmd files a reply names, not those in code fences', async () => {
