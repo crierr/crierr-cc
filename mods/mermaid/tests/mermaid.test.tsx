@@ -197,6 +197,42 @@ test('an mmdc failure shows the box art and why', IMAGE, async ($, on) => {
   await ui.unmount()
 })
 
+// The block that failed in mmdc: a ';' inside a quoted message ends the statement.
+const SEMI = ['sequenceDiagram', '  participant W as Worker hooks', '  participant C as Coordinator', '  W->>C: wake: "done; close if finished"', '  C->>W: coord kill done ...'].join('\n')
+const PARSE_ERROR = ['Error: Parse error on line 4:', '...; close if finished"  C->>W: coord kill', '-----------------------^', "Expecting 'SOLID_ARROW', got 'NEWLINE'", 'Parser.parseError (https://mermaid-cli-intercept.invalid/mermaid.mjs:410:21)'].join('\n')
+
+test('an mmdc parse error is shown under the kept source: its first lines, not the stack', IMAGE, async ($, on) => {
+  imageWorld(on, { exitCode: 1, stderr: PARSE_ERROR })
+  const ui = await $.ui.mount({ ...CODE, props: { ...CODE.props, source: 'not a diagram %%%' } })
+  await settle()
+  expect((await ui.find({ type: 'Text', text: /No image/ }))?.text).toBe('No image: Error: Parse error on line 4:')
+  expect(await ui.find({ type: 'Text', text: /close if finished/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\^$/ })).toBeDefined() // the pointer
+  expect(await ui.find({ type: 'Text', text: /Expecting|Parser\.parseError/ })).toBe(undefined)
+  await ui.unmount()
+  // box art too wide for the terminal: the same lines, and why it is not drawn either
+  const wide = await $.ui.mount({ ...CODE, props: { ...CODE.props, source: SEMI }, viewport: { columns: 45, rows: 40 } })
+  await settle()
+  expect((await wide.find({ type: 'Text', text: /No image/ }))?.text).toBe('No image: Error: Parse error on line 4:')
+  expect(await wide.find({ type: 'Text', text: /Too wide for text/ })).toBeDefined()
+  await wide.unmount()
+})
+
+test('text view: why a block is not drawn, under its source', async ($, on) => {
+  const shown = async (source: string, columns = 80) => {
+    const ui = await $.ui.mount({ ...CODE, props: { ...CODE.props, source }, viewport: { columns, rows: 40 } })
+    const lines = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    await ui.unmount()
+    return lines
+  }
+  expect(await shown('not a diagram %%%')).toContain("Can't draw this diagram as text.")
+  expect((await shown(SEMI, 45)).join('\n')).toMatch(/Too wide for text: \d+ columns, 43 fit\./)
+  // drawn, with what the renderer dropped
+  const warned = await shown('flowchart LR\n  A[Start] -->\n  B -->')
+  expect(warned.join('\n')).toMatch(/Warning: dropped, link has no target/)
+  expect(warned.join('\n')).toContain('│')
+})
+
 test("a session's files are its own and go when it ends", IMAGE, async ($, on) => {
   const { argv } = imageWorld(on)
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))

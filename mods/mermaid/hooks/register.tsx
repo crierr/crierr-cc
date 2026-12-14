@@ -156,7 +156,8 @@ async function mmdcPicture($: EngineInterface, mmdc: string, source: string, loo
     await $.fs.write(input, source)
     await $.fs.write(config, NATURAL)
     const run = await $.process.run([mmdc, '-i', input, '-o', output, '-p', '/dev/stdin', '-t', look, '-b', 'transparent', '-s', '2', '-q', '-c', config], { stdin: PUPPETEER, timeoutMs: 60_000 })
-    if (run.exitCode !== 0) throw new Error(run.stderr.trim().split('\n').pop() || `${mmdc} exited ${run.exitCode}`)
+    // The first lines, not the last: a parse error opens with "Parse error on line N" and a pointer, then a long list and a stack.
+    if (run.exitCode !== 0) throw new Error(run.stderr.trim().split('\n').slice(0, 3).join('\n') || `${mmdc} exited ${run.exitCode}`)
     const { base64 } = await $.fs.read(output, { as: 'bytes', offset: 16, length: 8 })
     return { source, theme: look, file: output, ...pngSize(base64), generation: Date.now() }
   } catch (err) {
@@ -197,8 +198,8 @@ async function copyImage($: EngineInterface, png: string) {
   $.ui.toast(run.exitCode === 0 ? 'Image copied' : `Couldn't copy the image: ${run.stderr.trim().split('\n').pop() || `exit ${run.exitCode}`}`)
 }
 
-/** One diagram's drawing: the PNG in image view once made, else box art; null when box art can't be drawn or is too wide. */
-async function drawOne($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0] & { viewport?: { columns: number; rows: number } }, source: string, o: { view: View; density: number; mmdc: string; themes: Themes }) {
+/** One diagram's drawing: the PNG in image view once made, else box art. When neither can be drawn, `kept` (the source) with why under it. */
+async function drawOne($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0] & { viewport?: { columns: number; rows: number } }, source: string, o: { view: View; density: number; mmdc: string; themes: Themes }, kept?: () => Promise<JSX.Element | null>) {
   const { view, density, mmdc, themes } = o
   const { Box, Text, Button } = $.ui.resolve(e)
   const copyButton = (
@@ -258,11 +259,32 @@ async function drawOne($: EngineInterface, e: Parameters<EngineInterface['ui']['
   }
   if (isImage && !pic) void makeInline($, mmdc, themes, source, cols, density)
   const { art } = fit(source, cols)
-  if (!art || art.width > cols) return null
+  const clip = (line: string) => (line.length > cols ? `${line.slice(0, cols - 1)}…` : line)
+  // Why there is no image: mmdc's first lines (the error, the source line, the pointer), else it is still being made.
+  const [imageWhy = '', ...imageMore] = pic && 'error' in pic ? pic.error.split('\n') : []
+  const imageNote = isImage ? (pic ? `No image: ${imageWhy}` : 'Making the image…') : ''
+  // Why not box art either: lovely-mermaid has no error, only null (unsupported or malformed), a width, or warnings.
+  const textWhy = !art ? ["Can't draw this diagram as text."] : art.width > cols ? [`Too wide for text: ${art.width} columns, ${cols} fit.`] : art.warnings.slice(0, 3).map(w => `Warning: ${w}`)
+  const more = [...imageMore, ...(isImage && !pic ? [] : textWhy)]
+  const notes = (
+    <Box flexDirection="column">
+      {more.map(line => <Text dimColor>{clip(line)}</Text>)}
+    </Box>
+  )
+  if (!art || art.width > cols) {
+    return (
+      <Box flexDirection="column">
+        {await kept?.()}
+        {isImage ? <Text dimColor>{clip(imageNote)}</Text> : null}
+        {notes}
+      </Box>
+    )
+  }
   return (
     <Box flexDirection="column">
       {art.plain.map(line => <Text>{line || ' '}</Text>)}
-      {isImage ? <Box gap={2}><Text dimColor>{pic && 'error' in pic ? `No image: ${pic.error}` : 'Making the image…'}</Text>{copyButton}</Box> : copyButton}
+      {isImage ? <Box gap={2}><Text dimColor>{clip(imageNote)}</Text>{copyButton}</Box> : copyButton}
+      {notes}
     </Box>
   )
 }
@@ -302,7 +324,7 @@ export const register: Register = (on, options) => {
     if (!e.props.isClosed) return <Text dimColor>Drawing diagram…</Text>
     const source = e.props.source.trimEnd()
     if (!source.trim()) return next(e)
-    return (await drawOne($, e, source, drawing)) ?? next(e)
+    return drawOne($, e, source, drawing, () => next(e))
   })
 
   // The .mmd files a reply names drawn under its block (and, off the terminal, where CodeBlock isn't raised, its mermaid blocks); the stored reply keeps its source.
@@ -313,7 +335,7 @@ export const register: Register = (on, options) => {
     const done = all.filter(s => !inPlace.has(s))
     if (!done.length) return row
     const { Box, Text } = $.ui.resolve(e)
-    const drawn = await Promise.all(done.map(async (source, i) => <Box key={`d${i}`}>{(await drawOne($, e, source, drawing)) ?? <Text dimColor>{fit(source, 9999).art ? 'Diagram too wide to draw here.' : "Can't draw this diagram."}</Text>}</Box>))
+    const drawn = await Promise.all(done.map(async (source, i) => <Box key={`d${i}`}>{await drawOne($, e, source, drawing)}</Box>))
     return (
       <Box flexDirection="column">
         {row}
