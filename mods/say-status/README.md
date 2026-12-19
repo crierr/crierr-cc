@@ -20,15 +20,15 @@ macOS (the `say` command). Each turn-end summary is a Haiku call, billed like an
 - **The voice follows the language.** macOS's default voice reads languages like Korean badly, so each summary is said with a voice for its locale, taken from `say -v ?` (read once per session): a `(Premium)` voice first, then `(Enhanced)`, then a normal one, skipping novelty voices (Albert, Fred, Zarvox and the like). A voice of the full locale (`ko_KR`) wins, else one of the same language (`ko`), else the system voice. The exception is the `defaultLanguage` (English unless you change it): it is said with your system voice, with no `-v`, because that voice (often a Siri voice, which `say -v ?` does not list) reads it better than any listed one; only the `voice` setting replaces it. A reply with no valid locale is said with the `voice` setting, or the system voice.
 - **Claude waits for you** (a permission prompt, an idle prompt or a question): it says "<project> needs you", where the project is the folder the session runs in, always in English, with the `voice` setting or the system voice. No Haiku call.
 - While speaking is on, 🗣️ shows above the prompt, at the start of the first row of the band: with cache-timer, at the start of its line, and alone, on a row of its own. The rows beside it stay aligned. Pressing 🗣️ turns speaking off for the session. It is hidden while a survey is shown, and an off session gets no extra row.
-- Every session starts silent. `/say-status on` turns speaking on for that session only, so many sessions (coord workers) stay quiet unless you ask: a coordinator can send a worker `/say-status on`.
+- Every session starts silent. `/say` toggles speaking for that session only, so many sessions (coord workers) stay quiet unless you ask. `/say on` and `/say off` set it whatever it was, so a coordinator can send a worker `/say on` blindly.
 
 | Command | Does |
 | --- | --- |
-| `/say-status` | Show whether speaking is on or off, in this session |
-| `/say-status on` | Speak, in this session |
-| `/say-status off` | Stay silent (the default) |
+| `/say` | Toggle speaking in this session, and say the new state |
+| `/say on` | Speak, in this session |
+| `/say off` | Stay silent (the default) |
 
-The choice is kept in the session only: other sessions, running or new, are not affected, and it is gone when the session ends.
+The choice is kept in the session only: other sessions, running or new, are not affected. `/clear` keeps it, and it is gone when the session ends; a new session always starts silent. Nothing is written to disk.
 
 ## Settings
 

@@ -89,14 +89,14 @@ test('the default language is said with the default voice, never auto-picked', (
   expect(pickVoice(VOICES, 'en_US', '', '')).toBe('Eddy (English (US))') // empty: no default language
 })
 
-const run = ($: any, args: string) => $.command.run({ command: 'say-status', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } }) as Promise<{ text: string }>
+const run = ($: any, args: string) => $.command.run({ command: 'say', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } }) as Promise<{ text: string }>
 
-// Boots the mod, then sends /say-status on unless isOn is false (a session starts off); resolves what ran and what Haiku was asked.
+// Boots the mod, then sends /say on unless isOn is false (a session starts off); resolves what ran and what Haiku was asked.
 async function boot($: any, on: any, env: Record<string, string> = {}, reply = 'fixed the login redirect, tests pass', isOn = true) {
   const runs: string[][] = []
   const lists: string[][] = []
   const asked: { system: string; prompt: string }[] = []
-  on('command.register', () => ({ value: { command: 'say-status' } }))
+  on('command.register', () => ({ value: { command: 'say' } }))
   const clock = mock.clock(on)
   mock.env(on, { HOME: '/home/me', ...env })
   on('process.run', (_: unknown, e: { argv: string[] }) => {
@@ -107,11 +107,23 @@ async function boot($: any, on: any, env: Record<string, string> = {}, reply = '
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('turn.complete', (_: unknown, e: { answer: string }) => ({ text: e.answer }))
   on('classic.Notification', () => ({}))
+  on('classic.SessionStart', () => ({}))
   await $.session.start({ cwd: '/work/crierr-cc', surface: 'terminal', isInteractive: true })
   if (isOn) await run($, 'on')
   return { runs, asked, clock, lists }
 }
 const said = (argv?: string[]) => argv?.slice(-1)[0]
+
+// What /clear does to $.state: the session's values read as never written, until the next write.
+function clearing(on: any) {
+  let isCleared = false
+  on('state.get', (_: unknown, e: any, next: any) => (isCleared ? { value: { value: undefined, version: 0 } } : next(e)))
+  on('state.set', (_: unknown, e: any, next: any) => ((isCleared = false), next(e)))
+  return async ($: any, source: 'clear' | 'startup') => {
+    isCleared = true
+    await $.classic.SessionStart({ source })
+  }
+}
 
 test('turn end: Haiku is asked for plain words, the answer is filtered and said', async ($, on) => {
   const { runs, asked, clock } = await boot($, on, {}, '**Fixed** src/login.ts, tests pass!')
@@ -137,7 +149,7 @@ test('a coord worker is off like any session, and a coordinator can turn it on',
   await $.turn.complete(DONE)
   await clock.advance(0)
   expect(runs).toHaveLength(0)
-  expect((await run($, 'on')).text).toBe('say-status is on')
+  expect((await run($, 'on')).text).toBe('say is on')
   await $.turn.complete(DONE)
   await clock.advance(0)
   expect(asked).toHaveLength(1)
@@ -164,22 +176,36 @@ test('an interrupted turn, a subagent and an empty answer are not spoken', async
   expect(runs).toHaveLength(0)
 })
 
-test('a fresh session says off when asked bare, and on after /say-status on', async ($, on) => {
+test('a bare /say toggles and says the new state', async ($, on) => {
   await boot($, on, {}, undefined, false)
-  expect((await run($, '')).text).toBe('say-status is off')
-  await run($, 'on')
-  expect((await run($, '')).text).toBe('say-status is on')
+  expect((await run($, '')).text).toBe('say is on')
+  expect((await run($, '  ')).text).toBe('say is off')
+  expect((await run($, '')).text).toBe('say is on')
 })
 
-test('/say-status off silences both, on brings them back, anything else is usage', async ($, on) => {
+test('/say on and /say off are idempotent', async ($, on) => {
+  const { runs, clock } = await boot($, on, {}, undefined, false)
+  expect((await run($, 'on')).text).toBe('say is on')
+  expect((await run($, 'ON')).text).toBe('say is on')
+  await $.classic.Notification({ message: 'x', notification_type: 'idle_prompt' })
+  await clock.advance(0)
+  expect(runs).toHaveLength(1)
+  expect((await run($, 'off')).text).toBe('say is off')
+  expect((await run($, 'off')).text).toBe('say is off')
+  await $.classic.Notification({ message: 'x', notification_type: 'idle_prompt' })
+  await clock.advance(0)
+  expect(runs).toHaveLength(1)
+})
+
+test('/say off silences both, on brings them back, anything else is usage', async ($, on) => {
   const { runs, clock } = await boot($, on)
   const say = (args: string) => run($, args)
-  expect((await say('off')).text).toBe('say-status is off')
+  expect((await say('off')).text).toBe('say is off')
   await $.turn.complete(DONE)
   await $.classic.Notification({ message: 'x', notification_type: 'idle_prompt' })
   await clock.advance(0)
   expect(runs).toHaveLength(0)
-  expect((await say('on')).text).toBe('say-status is on')
+  expect((await say('on')).text).toBe('say is on')
   await $.classic.Notification({ message: 'x', notification_type: 'idle_prompt' })
   await clock.advance(0)
   expect(runs).toHaveLength(1)
@@ -273,7 +299,34 @@ test('the band: nothing while off, 🗣️ while on, none under a survey, pressi
   const ui = await $.ui.mount(BAND)
   await ui.press({ key: 'say' })
   await ui.unmount()
-  expect(toasts).toEqual(['say-status off'])
+  expect(toasts).toEqual(['say off'])
   expect(await band($)).toBe('')
-  expect((await run($, '')).text).toBe('say-status is off')
+  expect((await run($, '')).text).toBe('say is on') // the press left it off, so a toggle turns it on
+})
+
+test('/clear keeps speaking on', async ($, on) => {
+  const restart = clearing(on)
+  await boot($, on)
+  await restart($, 'clear')
+  expect(await band($)).toContain('🗣️')
+  expect((await run($, '')).text).toBe('say is off') // it was on
+})
+
+test('/clear keeps speaking off', async ($, on) => {
+  const restart = clearing(on)
+  await boot($, on)
+  await run($, 'off')
+  await restart($, 'clear')
+  expect(await band($)).toBe('')
+  expect((await run($, '')).text).toBe('say is on') // it was off
+})
+
+test('a startup is off, even after speaking was on', async ($, on) => {
+  const restart = clearing(on)
+  const { runs, clock } = await boot($, on)
+  await restart($, 'startup')
+  expect(await band($)).toBe('')
+  await $.classic.Notification({ message: 'x', notification_type: 'idle_prompt' })
+  await clock.advance(0)
+  expect(runs).toHaveLength(0)
 })

@@ -4,8 +4,17 @@ import type { EngineInterface, Register } from 'claude-code'
 import { SYSTEM, clean, parseReply, parseVoices, pickVoice, sayArgv } from './speak'
 import type { Voice } from './speak'
 
-// In $.state, so the band redraws when it changes. Per session and off at the start: nothing is stored beyond it.
+// In $.state, so the band redraws when it changes. Off at the start and nothing is stored on disk; /clear keeps it (register).
 const speaking = atom({ plugin: 'say-status', key: 'speaking' } as const, false)
+
+// The last value written. /clear starts the session's state over and raises no session.start,
+// so classic.SessionStart (source 'clear') puts this back. A new process starts at false: startup stays off.
+let last = false
+
+async function setSpeaking($: EngineInterface, isOn: boolean) {
+  last = isOn
+  await update($, speaking, () => isOn)
+}
 
 // A Notification of these kinds means Claude is waiting on the person.
 const WAITING = ['permission_prompt', 'idle_prompt', 'elicitation_dialog']
@@ -35,16 +44,18 @@ export const register: Register = (on, options) => {
   // `say -v ?`, once per session. A failed call is an empty list: the default voice.
   let voices: Promise<Voice[]> | undefined
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'say-status', description: 'Say status aloud: show, or turn on / off', argumentHint: '[on|off]' })
+    last = await read($, speaking) // a reload runs register again; $.state outlives it
+    await $.command.register({ name: 'say', description: 'Say status aloud: toggle, or turn on / off', argumentHint: '[on|off]' })
     return next(e)
   })
 
-  on('command.run', { command: 'say-status' }, async ($, e) => {
+  // Bare toggles; on and off are idempotent, as a coordinator sends "/say on" blindly.
+  on('command.run', { command: 'say' }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()
-    if (!arg) return { text: 'say-status is ' + ((await read($, speaking)) ? 'on' : 'off'), isTextDisplayOnly: true }
-    if (arg !== 'on' && arg !== 'off') return { text: 'Usage: /say-status [on|off]', isTextDisplayOnly: true }
-    await update($, speaking, () => arg === 'on')
-    return { text: 'say-status is ' + arg, isTextDisplayOnly: true }
+    if (arg && arg !== 'on' && arg !== 'off') return { text: 'Usage: /say [on|off]', isTextDisplayOnly: true }
+    const isOn = arg ? arg === 'on' : !(await read($, speaking))
+    await setSpeaking($, isOn)
+    return { text: 'say is ' + (isOn ? 'on' : 'off'), isTextDisplayOnly: true }
   })
 
   // The turn ended: a Haiku one-liner, made off this hook's path so the turn never waits for it.
@@ -75,13 +86,18 @@ export const register: Register = (on, options) => {
           label="🗣️ "
           plain
           onPress={async () => {
-            await update($, speaking, () => false)
-            $.ui.toast('say-status off', { timeoutMs: 4000 })
+            await setSpeaking($, false)
+            $.ui.toast('say off', { timeoutMs: 4000 })
           }}
         />
         <Box flexDirection="column">{rows}</Box>
       </Box>
     )
+  })
+
+  on('classic.SessionStart', async ($, e, next) => {
+    if (e.source === 'clear') await setSpeaking($, last)
+    return next(e)
   })
 
   // Waiting for permission or input: a fixed phrase, no model call.
