@@ -1,6 +1,6 @@
 {
   "name": "say-status",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Speaks Claude's status aloud with macOS say: a Haiku one-liner when a turn ends, a fixed phrase when it needs you",
   "userConfig": {
     "voice": {
