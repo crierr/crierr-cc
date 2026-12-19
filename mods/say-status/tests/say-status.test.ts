@@ -23,13 +23,14 @@ test('say runs detached, with the voice only when it is a plain one', () => {
   expect(sayArgv('', 'hi')[2]).toContain('&')
 })
 
-// Boots the mod with COORD_WORKER set or not; resolves what ran and what Haiku was asked.
-async function boot($: any, on: any, env: Record<string, string> = {}, reply = 'fixed the login redirect, tests pass') {
+const run = ($: any, args: string) => $.command.run({ command: 'say-status', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } }) as Promise<{ text: string }>
+
+// Boots the mod, then sends /say-status on unless isOn is false (a session starts off); resolves what ran and what Haiku was asked.
+async function boot($: any, on: any, env: Record<string, string> = {}, reply = 'fixed the login redirect, tests pass', isOn = true) {
   const runs: string[][] = []
   const asked: { system: string; prompt: string }[] = []
   on('command.register', () => ({ value: { command: 'say-status' } }))
   const clock = mock.clock(on)
-  mock.store(on)
   mock.env(on, { HOME: '/home/me', ...env })
   on('process.run', (_: unknown, e: { argv: string[] }) => (runs.push(e.argv), { value: OK }))
   on('model.complete', (_: unknown, e: { system: string; prompt: string }) => (asked.push({ system: e.system, prompt: e.prompt }), { value: { isAnswered: true, text: reply, usage: USAGE } }))
@@ -37,6 +38,7 @@ async function boot($: any, on: any, env: Record<string, string> = {}, reply = '
   on('turn.complete', (_: unknown, e: { answer: string }) => ({ text: e.answer }))
   on('classic.Notification', () => ({}))
   await $.session.start({ cwd: '/work/crierr-cc', surface: 'terminal', isInteractive: true })
+  if (isOn) await run($, 'on')
   return { runs, asked, clock }
 }
 const said = (argv?: string[]) => argv?.slice(-1)[0]
@@ -51,13 +53,25 @@ test('turn end: Haiku is asked for plain words, the answer is filtered and said'
   expect(said(runs[0])).toBe('Fixed src login.ts, tests pass!')
 })
 
-test('a coord worker is silent', async ($, on) => {
-  const { runs, asked, clock } = await boot($, on, { COORD_WORKER: '1' })
+test('a session starts off, so it is silent until told to speak', async ($, on) => {
+  const { runs, asked, clock } = await boot($, on, {}, undefined, false)
   await $.turn.complete(DONE)
   await $.classic.Notification({ message: 'x', notification_type: 'permission_prompt' })
   await clock.advance(0)
   expect(asked).toHaveLength(0)
   expect(runs).toHaveLength(0)
+})
+
+test('a coord worker is off like any session, and a coordinator can turn it on', async ($, on) => {
+  const { runs, asked, clock } = await boot($, on, { COORD_WORKER: '1' }, undefined, false)
+  await $.turn.complete(DONE)
+  await clock.advance(0)
+  expect(runs).toHaveLength(0)
+  expect((await run($, 'on')).text).toBe('say-status is on')
+  await $.turn.complete(DONE)
+  await clock.advance(0)
+  expect(asked).toHaveLength(1)
+  expect(runs).toHaveLength(1)
 })
 
 test('notification: a fixed phrase with the session name, no Haiku call', async ($, on) => {
@@ -82,17 +96,17 @@ test('an interrupted turn, a subagent and an empty answer are not spoken', async
 
 test('/say-status off silences both, on brings them back, anything else is usage', async ($, on) => {
   const { runs, clock } = await boot($, on)
-  const run = async (args: string) => (await $.command.run({ command: 'say-status', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })) as { text: string }
-  expect((await run('off')).text).toBe('say-status is off')
+  const say = (args: string) => run($, args)
+  expect((await say('off')).text).toBe('say-status is off')
   await $.turn.complete(DONE)
   await $.classic.Notification({ message: 'x', notification_type: 'idle_prompt' })
   await clock.advance(0)
   expect(runs).toHaveLength(0)
-  expect((await run('on')).text).toBe('say-status is on')
+  expect((await say('on')).text).toBe('say-status is on')
   await $.classic.Notification({ message: 'x', notification_type: 'idle_prompt' })
   await clock.advance(0)
   expect(runs).toHaveLength(1)
-  expect((await run('voice Zarvox')).text).toContain('Usage')
+  expect((await say('voice Zarvox')).text).toContain('Usage')
 })
 
 test('the voice setting is passed as say -v', { options: { voice: 'Samantha' } }, async ($, on) => {
