@@ -38,6 +38,12 @@ Needs: nothing. Each check is a small Haiku call, billed like any other request.
 
 ![english-coach: a chat card with the type tag, the struck-out and fixed lines, the reason and a natural rewrite](docs/screenshots/english-coach.png)
 
+### [say-status](mods/say-status/README.md)
+
+**Hear what Claude did.** When a turn ends, Haiku boils the last message down to one spoken sentence and macOS `say` reads it; when Claude waits for permission or input, it says "<project> needs you".
+
+Needs: macOS (`say`). Each summary is a small Haiku call, billed like any other request.
+
 ## Install
 
 Inside Claude Code:

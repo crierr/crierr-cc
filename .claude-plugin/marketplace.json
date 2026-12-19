@@ -23,6 +23,11 @@
       "name": "english-coach",
       "source": "./mods/english-coach",
       "description": "Checks the English of each prompt with Haiku and shows corrections as cards in a side pane and in chat"
+    },
+    {
+      "name": "say-status",
+      "source": "./mods/say-status",
+      "description": "Speaks Claude's status aloud with macOS say: a Haiku one-liner when a turn ends, a fixed phrase when it needs you"
     }
   ]
 }

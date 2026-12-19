@@ -1,0 +1,13 @@
+{
+  "name": "say-status",
+  "version": "0.1.0",
+  "description": "Speaks Claude's status aloud with macOS say: a Haiku one-liner when a turn ends, a fixed phrase when it needs you",
+  "userConfig": {
+    "voice": {
+      "type": "string",
+      "title": "Voice",
+      "description": "Passed to say -v, e.g. Samantha. Empty: the system voice. List them with: say -v ?",
+      "default": ""
+    }
+  }
+}
