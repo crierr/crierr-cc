@@ -18,6 +18,7 @@ macOS (the `say` command). Each turn-end summary is a Haiku call, billed like an
 
 - **A turn ends:** Haiku writes one short spoken sentence about Claude's last message ("fixed the login redirect, tests pass"). It is asked for plain words only, and the text is then filtered to letters, digits, spaces and `. , ? !` before `say` gets it, since `say` reads symbols badly. Interrupted turns, subagents and empty answers are not spoken.
 - **Claude waits for you** (a permission prompt, an idle prompt or a question): it says "<project> needs you", where the project is the folder the session runs in. No Haiku call.
+- While speaking is on, a band above the prompt shows 🗣️ say on. It shares the row of the band below it, so with cache-timer it sits at the start of cache-timer's line, and an off session gets no extra line. Pressing 🗣️ turns speaking off for the session. It is hidden while a survey is shown.
 - Every session starts silent. `/say-status on` turns speaking on for that session only, so many sessions (coord workers) stay quiet unless you ask: a coordinator can send a worker `/say-status on`.
 
 | Command | Does |

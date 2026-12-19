@@ -1,4 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+import type { RenderElement } from 'claude-code'
 
 import { clean, sayArgv } from '../hooks/speak'
 
@@ -121,4 +123,44 @@ test('the voice setting is passed as say -v', { options: { voice: 'Samantha' } }
   await $.classic.Notification({ message: 'x', notification_type: 'permission_prompt' })
   await clock.advance(0)
   expect(runs[0]?.slice(5, 7)).toEqual(['-v', 'Samantha'])
+})
+
+const BAND = {
+  plugin: 'say-status',
+  surface: 'terminal',
+  component: 'AbovePrompt',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+} as const
+
+// The band's Text, in order, with a stand-in for the band below (cache-timer's): its own row, or nothing.
+async function band($: Engine, props: object = {}) {
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, ...props } })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text).join('')
+  await ui.unmount()
+  return texts
+}
+const below = (on: any, text: string | null) =>
+  on('ui.render', ($: any, e: any) => { const { Box, Text } = $.ui.resolve(e); return (text === null ? h(Box, {}) : h(Box, {}, h(Text, {}, text))) as RenderElement })
+
+test('the band: nothing of its own while off, a 🗣️ row while on, none under a survey', async ($, on) => {
+  below(on, null)
+  const toasts: string[] = []
+  on('ui.toast', (_$: unknown, e: { text: string }) => (toasts.push(e.text), { value: undefined }))
+  await boot($, on, {}, undefined, false)
+  expect(await band($)).toBe('')
+  await run($, 'on')
+  expect(await band($)).toBe(' say on  ')
+  expect(await band($, { hasSurvey: true })).toBe('')
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'say' })
+  await ui.unmount()
+  expect(toasts).toEqual(['say-status off'])
+  expect(await band($)).toBe('')
+  expect((await run($, '')).text).toBe('say-status is off')
+})
+
+test('the band shares the row of the band below it', async ($, on) => {
+  below(on, '3 minutes ago')
+  await boot($, on)
+  expect(await band($)).toBe(' say on  3 minutes ago')
 })
