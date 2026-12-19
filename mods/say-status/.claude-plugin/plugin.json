@@ -1,6 +1,6 @@
 {
   "name": "say-status",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Speaks Claude's status aloud with macOS say: a Haiku one-liner when a turn ends, a fixed phrase when it needs you",
   "types": "./types/index.d.ts",
   "userConfig": {
