@@ -16,8 +16,9 @@ macOS (the `say` command). Each turn-end summary is a Haiku call, billed like an
 
 ## Usage
 
-- **A turn ends:** Haiku writes one short spoken sentence about Claude's last message ("fixed the login redirect, tests pass"). It is asked for plain words only, and the text is then filtered to letters, digits, spaces and `. , ? !` before `say` gets it, since `say` reads symbols badly. Interrupted turns, subagents and empty answers are not spoken.
-- **Claude waits for you** (a permission prompt, an idle prompt or a question): it says "<project> needs you", where the project is the folder the session runs in. No Haiku call.
+- **A turn ends:** Haiku writes one short spoken sentence about Claude's last message ("fixed the login redirect, tests pass"), in the language of that message, and tells its locale in the same answer (`ko_KR: ...`, `en_US: ...`). It is asked for plain words only, and the sentence is then filtered to letters, digits, spaces and `. , ? !` before `say` gets it, since `say` reads symbols badly. Interrupted turns, subagents and empty answers are not spoken.
+- **The voice follows the language.** macOS's default voice reads languages like Korean badly, so each summary is said with a voice for its locale, taken from `say -v ?` (read once per session): a `(Premium)` voice first, then `(Enhanced)`, then a normal one, skipping novelty voices (Albert, Fred, Zarvox and the like). A voice of the full locale (`ko_KR`) wins, else one of the same language (`ko`), else the system voice. A reply with no valid locale is said with the `voice` setting, or the system voice.
+- **Claude waits for you** (a permission prompt, an idle prompt or a question): it says "<project> needs you", where the project is the folder the session runs in, always in English, with the `voice` setting or the system voice. No Haiku call.
 - While speaking is on, 🗣️ shows above the prompt, at the start of the first row of the band: with cache-timer, at the start of its line, and alone, on a row of its own. The rows beside it stay aligned. Pressing 🗣️ turns speaking off for the session. It is hidden while a survey is shown, and an off session gets no extra row.
 - Every session starts silent. `/say-status on` turns speaking on for that session only, so many sessions (coord workers) stay quiet unless you ask: a coordinator can send a worker `/say-status on`.
 
@@ -35,6 +36,6 @@ Change with `/config`.
 
 | Setting | Default | What |
 | --- | --- | --- |
-| `voice` | empty | Passed to `say -v`, e.g. `Samantha`. Empty is the system voice. List them with `say -v ?`. |
+| `voice` | empty | Passed to `say -v`, e.g. `Samantha`. It is used for its own locale only (Samantha: `en_US`) and for the "needs you" phrase: other languages still pick their own voice. Empty: the system voice. List them with `say -v ?`. |
 
 [← all mods](../../README.md)

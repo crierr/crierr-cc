@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { SYSTEM, clean, sayArgv } from './speak'
+import { SYSTEM, clean, parseReply, parseVoices, pickVoice, sayArgv } from './speak'
+import type { Voice } from './speak'
 
 // In $.state, so the band redraws when it changes. Per session and off at the start: nothing is stored beyond it.
 const speaking = atom({ plugin: 'say-status', key: 'speaking' } as const, false)
@@ -14,21 +15,24 @@ async function speak($: EngineInterface, voice: string, text: string) {
   if (said) await $.process.run(sayArgv(voice, said))
 }
 
-async function summarize($: EngineInterface, voice: string, answer: string) {
+async function summarize($: EngineInterface, voice: string, listVoices: () => Promise<Voice[]>, answer: string) {
   const r = await $.model.complete({
     model: 'haiku',
     effort: 'low',
     system: SYSTEM,
     prompt: '<message>\n' + answer.slice(-4000) + '\n</message>',
-    maxTokens: 100,
+    maxTokens: 200,
     timeoutMs: 30_000,
   })
   if (!r.isAnswered) return $.ui.log('say-status: no answer (' + r.reason + ')')
-  await speak($, voice, r.text)
+  const { locale, sentence } = parseReply(r.text)
+  await speak($, pickVoice(locale ? await listVoices() : [], locale, voice), sentence)
 }
 
 export const register: Register = (on, options) => {
   const voice = String(options.voice ?? '').trim()
+  // `say -v ?`, once per session. A failed call is an empty list: the default voice.
+  let voices: Promise<Voice[]> | undefined
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'say-status', description: 'Say status aloud: show, or turn on / off', argumentHint: '[on|off]' })
     return next(e)
@@ -47,7 +51,9 @@ export const register: Register = (on, options) => {
     try {
       const answer = e.answer
       if (e.reason === 'answer' && !e.agentId && answer.trim() && (await read($, speaking))) {
-        $.clock.after(0, () => void summarize($, voice, answer).catch(err => $.ui.log('say-status: ' + err)))
+        const listVoices = () =>
+          (voices ??= $.process.run(['say', '-v', '?']).then(r => (r.exitCode === 0 ? parseVoices(r.stdout) : []), () => []))
+        $.clock.after(0, () => void summarize($, voice, listVoices, answer).catch(err => $.ui.log('say-status: ' + err)))
       }
     } catch {
       // speaking must never stand in the turn's way

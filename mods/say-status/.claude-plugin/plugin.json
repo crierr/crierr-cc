@@ -7,7 +7,7 @@
     "voice": {
       "type": "string",
       "title": "Voice",
-      "description": "Passed to say -v, e.g. Samantha. Empty: the system voice. List them with: say -v ?",
+      "description": "Passed to say -v, e.g. Samantha, for its own language only: other languages pick a voice by themselves. Empty: the system voice. List them with: say -v ?",
       "default": ""
     }
   }

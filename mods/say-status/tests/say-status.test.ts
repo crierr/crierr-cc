@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { clean, sayArgv } from '../hooks/speak'
+import { clean, parseReply, parseVoices, pickVoice, sayArgv } from '../hooks/speak'
 
 const OK = { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
 const USAGE = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
@@ -24,23 +24,78 @@ test('say runs detached, with the voice only when it is a plain one', () => {
   expect(sayArgv('', 'hi')[2]).toContain('&')
 })
 
+// A cut of the real `say -v ?`: novelty voices, a Premium and an Enhanced Korean next to normal ones, a language with no voice of the region.
+const LIST = [
+  'Albert              en_US    # Hello! My name is Albert.',
+  'Eddy (Korean (South Korea)) ko_KR    # 안녕하세요. 제 이름은 Eddy입니다.',
+  'Eddy (English (US)) en_US    # Hello! My name is Eddy.',
+  'Fred                en_US    # Hello! My name is Fred.',
+  'Jian (Premium)      ko_KR    # 안녕하세요. 제 이름은 지안입니다.',
+  'Moira               en_IE    # Hello! My name is Moira.',
+  'Samantha (English (US)) en_US    # Hello! My name is Samantha.',
+  'Whisper             en_US    # Hello! My name is Whisper.',
+  'Yuna (Enhanced)     ko_KR    # 안녕하세요. 제 이름은 유나입니다.',
+  'Zosia               pl_PL    # Witaj, nazywam się Zosia.',
+].join('\n')
+const VOICES = parseVoices(LIST)
+
+test('the locale is parsed strictly from the start of the reply', () => {
+  expect(parseReply('ko_KR: 로그인 리다이렉트 고침, 테스트 통과')).toEqual({ locale: 'ko_KR', sentence: '로그인 리다이렉트 고침, 테스트 통과' })
+  expect(parseReply(' en_US:fixed the login redirect')).toEqual({ locale: 'en_US', sentence: 'fixed the login redirect' })
+  expect(parseReply('fixed the login redirect')).toEqual({ locale: '', sentence: 'fixed the login redirect' })
+  for (const bad of ['ko-KR: hi', 'KO_KR: hi', 'ko_kr: hi', 'kor_KR: hi', 'ko_KR hi', 'said ko_KR: hi']) expect(parseReply(bad)).toEqual({ locale: '', sentence: bad })
+})
+
+test('say -v ? is parsed into names, with parentheses and spaces, and locales', () => {
+  expect(VOICES).toHaveLength(10)
+  expect(VOICES[1]).toEqual({ name: 'Eddy (Korean (South Korea))', locale: 'ko_KR' })
+  expect(VOICES[4]).toEqual({ name: 'Jian (Premium)', locale: 'ko_KR' })
+  expect(parseVoices('garbage\n\n')).toEqual([])
+})
+
+test('the voice for a locale: Premium over Enhanced over normal, novelty skipped, language fallback, else default', () => {
+  expect(pickVoice(VOICES, 'ko_KR', '')).toBe('Jian (Premium)')
+  expect(pickVoice(VOICES.filter(v => v.name !== 'Jian (Premium)'), 'ko_KR', '')).toBe('Yuna (Enhanced)')
+  expect(pickVoice(VOICES.filter(v => !v.name.match(/Jian|Yuna/)), 'ko_KR', '')).toBe('Eddy (Korean (South Korea))')
+  expect(pickVoice(VOICES, 'en_US', '')).toBe('Eddy (English (US))') // Albert, Fred, Whisper are novelty
+  expect(pickVoice(VOICES, 'en_GB', '')).toBe('Eddy (English (US))') // no en_GB: the language
+  expect(pickVoice(VOICES, 'en_IE', '')).toBe('Moira') // the full locale beats the language
+  expect(pickVoice(VOICES, 'fr_FR', '')).toBe('')
+  expect(pickVoice([], 'ko_KR', '')).toBe('')
+  expect(pickVoice(VOICES.filter(v => v.locale.startsWith('en')), 'en_US', '')).not.toBe('Albert')
+})
+
+test('the voice option only overrides its own locale', () => {
+  expect(pickVoice(VOICES, 'en_US', 'Samantha')).toBe('Samantha')
+  expect(pickVoice(VOICES, 'ko_KR', 'Samantha')).toBe('Jian (Premium)')
+  expect(pickVoice(VOICES, 'en_GB', 'Samantha')).toBe('Eddy (English (US))')
+  expect(pickVoice(VOICES, 'ko_KR', 'Yuna (Enhanced)')).toBe('Yuna (Enhanced)')
+  expect(pickVoice(VOICES, '', 'Samantha')).toBe('Samantha') // no locale: the option as before
+  expect(pickVoice(VOICES, '', '')).toBe('')
+  expect(pickVoice(VOICES, 'ko_KR', 'Nobody')).toBe('Jian (Premium)') // not in the list: no locale to compare
+})
+
 const run = ($: any, args: string) => $.command.run({ command: 'say-status', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } }) as Promise<{ text: string }>
 
 // Boots the mod, then sends /say-status on unless isOn is false (a session starts off); resolves what ran and what Haiku was asked.
 async function boot($: any, on: any, env: Record<string, string> = {}, reply = 'fixed the login redirect, tests pass', isOn = true) {
   const runs: string[][] = []
+  const lists: string[][] = []
   const asked: { system: string; prompt: string }[] = []
   on('command.register', () => ({ value: { command: 'say-status' } }))
   const clock = mock.clock(on)
   mock.env(on, { HOME: '/home/me', ...env })
-  on('process.run', (_: unknown, e: { argv: string[] }) => (runs.push(e.argv), { value: OK }))
+  on('process.run', (_: unknown, e: { argv: string[] }) => {
+    if (e.argv[0] === 'say' && e.argv[2] === '?') return (lists.push(e.argv), { value: { ...OK, stdout: LIST } })
+    return (runs.push(e.argv), { value: OK })
+  })
   on('model.complete', (_: unknown, e: { system: string; prompt: string }) => (asked.push({ system: e.system, prompt: e.prompt }), { value: { isAnswered: true, text: reply, usage: USAGE } }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('turn.complete', (_: unknown, e: { answer: string }) => ({ text: e.answer }))
   on('classic.Notification', () => ({}))
   await $.session.start({ cwd: '/work/crierr-cc', surface: 'terminal', isInteractive: true })
   if (isOn) await run($, 'on')
-  return { runs, asked, clock }
+  return { runs, asked, clock, lists }
 }
 const said = (argv?: string[]) => argv?.slice(-1)[0]
 
@@ -122,6 +177,46 @@ test('the voice setting is passed as say -v', { options: { voice: 'Samantha' } }
   await $.classic.Notification({ message: 'x', notification_type: 'permission_prompt' })
   await clock.advance(0)
   expect(runs[0]?.slice(5, 7)).toEqual(['-v', 'Samantha'])
+})
+
+test('a Korean turn is said with the Premium Korean voice, and the voice list is read once per session', async ($, on) => {
+  const { runs, lists, clock } = await boot($, on, {}, 'ko_KR: 로그인 리다이렉트 고침, 테스트 통과')
+  await $.turn.complete(DONE)
+  await clock.advance(0)
+  await $.turn.complete(DONE)
+  await clock.advance(0)
+  expect(runs[0]?.slice(5)).toEqual(['-v', 'Jian (Premium)', '--', '로그인 리다이렉트 고침, 테스트 통과'])
+  expect(runs).toHaveLength(2)
+  expect(lists).toEqual([['say', '-v', '?']])
+})
+
+test('an English turn is said with an English voice', async ($, on) => {
+  const en = await boot($, on, {}, 'en_US: fixed the login redirect')
+  await $.turn.complete(DONE)
+  await en.clock.advance(0)
+  expect(en.runs[0]?.slice(5)).toEqual(['-v', 'Eddy (English (US))', '--', 'fixed the login redirect'])
+})
+
+test('a reply with no locale is said whole with the default voice, and the list is not read', async ($, on) => {
+  const { runs, lists, clock } = await boot($, on, {}, 'fixed the login redirect')
+  await $.turn.complete(DONE)
+  await clock.advance(0)
+  expect(runs[0]?.slice(5)).toEqual(['--', 'fixed the login redirect'])
+  expect(lists).toHaveLength(0)
+})
+
+test('the voice option wins for its own locale', { options: { voice: 'Samantha' } }, async ($, on) => {
+  const en = await boot($, on, {}, 'en_US: all good')
+  await $.turn.complete(DONE)
+  await en.clock.advance(0)
+  expect(en.runs[0]?.slice(5, 7)).toEqual(['-v', 'Samantha'])
+})
+
+test('with the voice option set, a Korean turn still gets the Korean voice', { options: { voice: 'Samantha' } }, async ($, on) => {
+  const { runs, clock } = await boot($, on, {}, 'ko_KR: 고침')
+  await $.turn.complete(DONE)
+  await clock.advance(0)
+  expect(runs[0]?.slice(5, 7)).toEqual(['-v', 'Jian (Premium)'])
 })
 
 const BAND = {
