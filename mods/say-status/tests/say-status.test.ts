@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+import { keepOnClear } from '../hooks/register'
 import { clean, parseReply, parseVoices, pickVoice, sayArgv } from '../hooks/speak'
 import type { Voice } from '../hooks/speak'
 
@@ -114,16 +115,6 @@ async function boot($: any, on: any, env: Record<string, string> = {}, reply = '
 }
 const said = (argv?: string[]) => argv?.slice(-1)[0]
 
-// What /clear does to $.state: the session's values read as never written, until the next write.
-function clearing(on: any) {
-  let isCleared = false
-  on('state.get', (_: unknown, e: any, next: any) => (isCleared ? { value: { value: undefined, version: 0 } } : next(e)))
-  on('state.set', (_: unknown, e: any, next: any) => ((isCleared = false), next(e)))
-  return async ($: any, source: 'clear' | 'startup') => {
-    isCleared = true
-    await $.classic.SessionStart({ source })
-  }
-}
 
 test('turn end: Haiku is asked for plain words, the answer is filtered and said', async ($, on) => {
   const { runs, asked, clock } = await boot($, on, {}, '**Fixed** src/login.ts, tests pass!')
@@ -304,29 +295,47 @@ test('the band: nothing while off, 🗣️ while on, none under a survey, pressi
   expect((await run($, '')).text).toBe('say is on') // the press left it off, so a toggle turns it on
 })
 
-test('/clear keeps speaking on', async ($, on) => {
-  const restart = clearing(on)
-  await boot($, on)
-  await restart($, 'clear')
-  expect(await band($)).toContain('🗣️')
-  expect((await run($, '')).text).toBe('say is off') // it was on
+// What /clear did in a session: session.load with no id and no rows, and inside its next() $.state emptied
+// (read as never written, version 0); no session.start, no classic.SessionStart. The kit cannot stand for core
+// on session.load (it must hand up core's { id }), so the hook runs against an in-memory $.state.
+function session(value?: boolean) {
+  let s: { value?: boolean; version: number } = { value, version: value === undefined ? 0 : 1 }
+  const $ = {
+    state: {
+      get: async () => s,
+      set: async (_: unknown, v: boolean, o?: { ifVersion?: number }) =>
+        o?.ifVersion !== undefined && o.ifVersion !== s.version ? { isSet: false, version: s.version } : ((s = { value: v, version: s.version + 1 }), { isSet: true, version: s.version }),
+    },
+  } as any
+  const swap = async () => ((s = { version: 0 }), { id: 'new' })
+  const load = (e: object, next = swap) => keepOnClear($, e as any, next as any)
+  return { load, now: () => s.value }
+}
+
+test('/say on, /clear: still on', async () => {
+  const { load, now } = session(true)
+  expect(await load({ messages: [] })).toEqual({ id: 'new' })
+  expect(now()).toBe(true)
+  await load({})
+  expect(now()).toBe(true) // twice
 })
 
-test('/clear keeps speaking off', async ($, on) => {
-  const restart = clearing(on)
-  await boot($, on)
-  await run($, 'off')
-  await restart($, 'clear')
-  expect(await band($)).toBe('')
-  expect((await run($, '')).text).toBe('say is on') // it was off
+test('/say off, /clear: still off; never turned on, /clear: off', async () => {
+  const off = session(false)
+  await off.load({ messages: [] })
+  expect(off.now()).toBe(false)
+  const unset = session()
+  await unset.load({ messages: [] })
+  expect(unset.now()).toBe(false)
 })
 
-test('a startup is off, even after speaking was on', async ($, on) => {
-  const restart = clearing(on)
-  const { runs, clock } = await boot($, on)
-  await restart($, 'startup')
-  expect(await band($)).toBe('')
-  await $.classic.Notification({ message: 'x', notification_type: 'idle_prompt' })
-  await clock.advance(0)
-  expect(runs).toHaveLength(0)
+test('a resume, a branch, a rewind or a skipped swap is not a clear', async () => {
+  for (const e of [{ id: 'other' }, { messages: [{}] }, { id: 'this', messages: [{}] }]) {
+    const { load, now } = session(true)
+    await load(e)
+    expect(now()).toBeUndefined() // left as the swap left it
+  }
+  const skipped = session(true)
+  expect(await skipped.load({ messages: [] }, async () => ({ skip: 'no' }) as any)).toEqual({ skip: 'no' })
+  expect(skipped.now()).toBe(true)
 })

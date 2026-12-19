@@ -1,19 +1,24 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Hook, Register } from 'claude-code'
 
 import { SYSTEM, clean, parseReply, parseVoices, pickVoice, sayArgv } from './speak'
 import type { Voice } from './speak'
 
-// In $.state, so the band redraws when it changes. Off at the start and nothing is stored on disk; /clear keeps it (register).
+// In $.state, so the band redraws when it changes. Off at the start and nothing is stored on disk; /clear keeps it (session.load).
 const speaking = atom({ plugin: 'say-status', key: 'speaking' } as const, false)
 
-// The last value written. /clear starts the session's state over and raises no session.start,
-// so classic.SessionStart (source 'clear') puts this back. A new process starts at false: startup stays off.
-let last = false
-
 async function setSpeaking($: EngineInterface, isOn: boolean) {
-  last = isOn
   await update($, speaking, () => isOn)
+}
+
+// /clear empties $.state and raises no session.start (nor classic.SessionStart, in a session), only this swap:
+// a new session, no id and no rows kept. Read the value before the swap, write it back once the new one is bound.
+export const keepOnClear: Hook<'session.load'> = async ($, e, next) => {
+  const isClear = !e.id && !e.messages?.length
+  const wasOn = isClear && (await read($, speaking))
+  const r = await next(e)
+  if (isClear && !r.skip) await setSpeaking($, wasOn)
+  return r
 }
 
 // A Notification of these kinds means Claude is waiting on the person.
@@ -44,7 +49,6 @@ export const register: Register = (on, options) => {
   // `say -v ?`, once per session. A failed call is an empty list: the default voice.
   let voices: Promise<Voice[]> | undefined
   on('session.start', async ($, e, next) => {
-    last = await read($, speaking) // a reload runs register again; $.state outlives it
     await $.command.register({ name: 'say', description: 'Say status aloud: toggle, or turn on / off', argumentHint: '[on|off]' })
     return next(e)
   })
@@ -95,10 +99,7 @@ export const register: Register = (on, options) => {
     )
   })
 
-  on('classic.SessionStart', async ($, e, next) => {
-    if (e.source === 'clear') await setSpeaking($, last)
-    return next(e)
-  })
+  on('session.load', keepOnClear)
 
   // Waiting for permission or input: a fixed phrase, no model call.
   on('classic.Notification', async ($, e, next) => {
