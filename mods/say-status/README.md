@@ -22,6 +22,7 @@ macOS (the `say` command). Each turn-end summary is a Haiku call, billed like an
 
 | Command | Does |
 | --- | --- |
+| `/say-status` | Show whether speaking is on or off, in this session |
 | `/say-status on` | Speak, in this session |
 | `/say-status off` | Stay silent (the default) |
 

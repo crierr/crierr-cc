@@ -94,6 +94,13 @@ test('an interrupted turn, a subagent and an empty answer are not spoken', async
   expect(runs).toHaveLength(0)
 })
 
+test('a fresh session says off when asked bare, and on after /say-status on', async ($, on) => {
+  await boot($, on, {}, undefined, false)
+  expect((await run($, '')).text).toBe('say-status is off')
+  await run($, 'on')
+  expect((await run($, '')).text).toBe('say-status is on')
+})
+
 test('/say-status off silences both, on brings them back, anything else is usage', async ($, on) => {
   const { runs, clock } = await boot($, on)
   const say = (args: string) => run($, args)

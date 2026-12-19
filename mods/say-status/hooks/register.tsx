@@ -29,13 +29,14 @@ export const register: Register = (on, options) => {
   let isOn = false
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'say-status', description: 'Say status aloud: turn on / off', argumentHint: 'on|off' })
+    await $.command.register({ name: 'say-status', description: 'Say status aloud: show, or turn on / off', argumentHint: '[on|off]' })
     return next(e)
   })
 
   on('command.run', { command: 'say-status' }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()
-    if (arg !== 'on' && arg !== 'off') return { text: 'Usage: /say-status on|off', isTextDisplayOnly: true }
+    if (!arg) return { text: 'say-status is ' + (isOn ? 'on' : 'off'), isTextDisplayOnly: true }
+    if (arg !== 'on' && arg !== 'off') return { text: 'Usage: /say-status [on|off]', isTextDisplayOnly: true }
     isOn = arg === 'on'
     return { text: 'say-status is ' + arg, isTextDisplayOnly: true }
   })
