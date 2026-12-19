@@ -55,24 +55,24 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // Shown only while speaking is on, on the row of the band below it (cache-timer's) when there is one.
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+  // Shown only while speaking is on. Each plugin's band is its own row, so the 🗣️ wraps the settled stack instead:
+  // it sits at the start of the first row (cache-timer's, say) and the rows stay aligned beside it.
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
     if (e.props.hasSurvey || !(await read($, speaking))) return next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
-    const below = await next(e)
+    const { Box, Button } = $.ui.resolve(e)
+    const rows = await next(e)
     return (
       <Box>
         <Button
           key="say"
-          label="🗣️"
+          label="🗣️ "
           plain
           onPress={async () => {
             await update($, speaking, () => false)
             $.ui.toast('say-status off', { timeoutMs: 4000 })
           }}
         />
-        <Text dimColor> say on  </Text>
-        {below}
+        <Box flexDirection="column">{rows}</Box>
       </Box>
     )
   })
