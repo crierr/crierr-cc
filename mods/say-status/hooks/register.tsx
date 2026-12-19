@@ -15,7 +15,7 @@ async function speak($: EngineInterface, voice: string, text: string) {
   if (said) await $.process.run(sayArgv(voice, said))
 }
 
-async function summarize($: EngineInterface, voice: string, listVoices: () => Promise<Voice[]>, answer: string) {
+async function summarize($: EngineInterface, voice: string, defaultLanguage: string, listVoices: () => Promise<Voice[]>, answer: string) {
   const r = await $.model.complete({
     model: 'haiku',
     effort: 'low',
@@ -26,11 +26,12 @@ async function summarize($: EngineInterface, voice: string, listVoices: () => Pr
   })
   if (!r.isAnswered) return $.ui.log('say-status: no answer (' + r.reason + ')')
   const { locale, sentence } = parseReply(r.text)
-  await speak($, pickVoice(locale ? await listVoices() : [], locale, voice), sentence)
+  await speak($, pickVoice(locale ? await listVoices() : [], locale, voice, defaultLanguage), sentence)
 }
 
 export const register: Register = (on, options) => {
   const voice = String(options.voice ?? '').trim()
+  const defaultLanguage = String(options.defaultLanguage ?? 'en').trim().toLowerCase()
   // `say -v ?`, once per session. A failed call is an empty list: the default voice.
   let voices: Promise<Voice[]> | undefined
   on('session.start', async ($, e, next) => {
@@ -53,7 +54,7 @@ export const register: Register = (on, options) => {
       if (e.reason === 'answer' && !e.agentId && answer.trim() && (await read($, speaking))) {
         const listVoices = () =>
           (voices ??= $.process.run(['say', '-v', '?']).then(r => (r.exitCode === 0 ? parseVoices(r.stdout) : []), () => []))
-        $.clock.after(0, () => void summarize($, voice, listVoices, answer).catch(err => $.ui.log('say-status: ' + err)))
+        $.clock.after(0, () => void summarize($, voice, defaultLanguage, listVoices, answer).catch(err => $.ui.log('say-status: ' + err)))
       }
     } catch {
       // speaking must never stand in the turn's way

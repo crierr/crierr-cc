@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { clean, parseReply, parseVoices, pickVoice, sayArgv } from '../hooks/speak'
+import type { Voice } from '../hooks/speak'
 
 const OK = { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
 const USAGE = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
@@ -54,25 +55,38 @@ test('say -v ? is parsed into names, with parentheses and spaces, and locales', 
 })
 
 test('the voice for a locale: Premium over Enhanced over normal, novelty skipped, language fallback, else default', () => {
-  expect(pickVoice(VOICES, 'ko_KR', '')).toBe('Jian (Premium)')
-  expect(pickVoice(VOICES.filter(v => v.name !== 'Jian (Premium)'), 'ko_KR', '')).toBe('Yuna (Enhanced)')
-  expect(pickVoice(VOICES.filter(v => !v.name.match(/Jian|Yuna/)), 'ko_KR', '')).toBe('Eddy (Korean (South Korea))')
-  expect(pickVoice(VOICES, 'en_US', '')).toBe('Eddy (English (US))') // Albert, Fred, Whisper are novelty
-  expect(pickVoice(VOICES, 'en_GB', '')).toBe('Eddy (English (US))') // no en_GB: the language
-  expect(pickVoice(VOICES, 'en_IE', '')).toBe('Moira') // the full locale beats the language
-  expect(pickVoice(VOICES, 'fr_FR', '')).toBe('')
-  expect(pickVoice([], 'ko_KR', '')).toBe('')
-  expect(pickVoice(VOICES.filter(v => v.locale.startsWith('en')), 'en_US', '')).not.toBe('Albert')
+  const pick = (voices: Voice[], locale: string, override = '') => pickVoice(voices, locale, override, 'xx') // no default language: all auto-pick
+  expect(pick(VOICES, 'ko_KR')).toBe('Jian (Premium)')
+  expect(pick(VOICES.filter(v => v.name !== 'Jian (Premium)'), 'ko_KR')).toBe('Yuna (Enhanced)')
+  expect(pick(VOICES.filter(v => !v.name.match(/Jian|Yuna/)), 'ko_KR')).toBe('Eddy (Korean (South Korea))')
+  expect(pick(VOICES, 'en_US')).toBe('Eddy (English (US))') // Albert, Fred, Whisper are novelty
+  expect(pick(VOICES, 'en_GB')).toBe('Eddy (English (US))') // no en_GB: the language
+  expect(pick(VOICES, 'en_IE')).toBe('Moira') // the full locale beats the language
+  expect(pick(VOICES, 'fr_FR')).toBe('')
+  expect(pick([], 'ko_KR')).toBe('')
+  expect(pick(VOICES.filter(v => v.locale.startsWith('en')), 'en_US')).not.toBe('Albert')
 })
 
 test('the voice option only overrides its own locale', () => {
-  expect(pickVoice(VOICES, 'en_US', 'Samantha')).toBe('Samantha')
-  expect(pickVoice(VOICES, 'ko_KR', 'Samantha')).toBe('Jian (Premium)')
-  expect(pickVoice(VOICES, 'en_GB', 'Samantha')).toBe('Eddy (English (US))')
-  expect(pickVoice(VOICES, 'ko_KR', 'Yuna (Enhanced)')).toBe('Yuna (Enhanced)')
-  expect(pickVoice(VOICES, '', 'Samantha')).toBe('Samantha') // no locale: the option as before
-  expect(pickVoice(VOICES, '', '')).toBe('')
-  expect(pickVoice(VOICES, 'ko_KR', 'Nobody')).toBe('Jian (Premium)') // not in the list: no locale to compare
+  const pick = (locale: string, override: string) => pickVoice(VOICES, locale, override, 'en')
+  expect(pick('en_US', 'Samantha')).toBe('Samantha')
+  expect(pick('ko_KR', 'Samantha')).toBe('Jian (Premium)')
+  expect(pick('en_GB', 'Samantha')).toBe('') // the default language: no auto-pick
+  expect(pick('ko_KR', 'Yuna (Enhanced)')).toBe('Yuna (Enhanced)')
+  expect(pick('', 'Samantha')).toBe('Samantha') // no locale: the option as before
+  expect(pick('', '')).toBe('')
+  expect(pick('ko_KR', 'Nobody')).toBe('Jian (Premium)') // not in the list: no locale to compare
+})
+
+test('the default language is said with the default voice, never auto-picked', () => {
+  expect(pickVoice(VOICES, 'en_US', '', 'en')).toBe('') // English voices exist
+  expect(pickVoice(VOICES, 'en_IE', '', 'en')).toBe('')
+  expect(pickVoice(VOICES, 'en_US', 'Samantha', 'en')).toBe('Samantha') // the option still wins
+  expect(pickVoice(VOICES, 'ko_KR', '', 'en')).toBe('Jian (Premium)')
+  expect(pickVoice(VOICES, 'ko_KR', '', 'ko')).toBe('') // another default language
+  expect(pickVoice(VOICES, 'ko_KR', 'Yuna (Enhanced)', 'ko')).toBe('Yuna (Enhanced)')
+  expect(pickVoice(VOICES, 'en_US', '', 'ko')).toBe('Eddy (English (US))')
+  expect(pickVoice(VOICES, 'en_US', '', '')).toBe('Eddy (English (US))') // empty: no default language
 })
 
 const run = ($: any, args: string) => $.command.run({ command: 'say-status', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } }) as Promise<{ text: string }>
@@ -190,11 +204,25 @@ test('a Korean turn is said with the Premium Korean voice, and the voice list is
   expect(lists).toEqual([['say', '-v', '?']])
 })
 
-test('an English turn is said with an English voice', async ($, on) => {
+test('an English turn is said with the default voice (no -v), English being the default language', async ($, on) => {
   const en = await boot($, on, {}, 'en_US: fixed the login redirect')
   await $.turn.complete(DONE)
   await en.clock.advance(0)
-  expect(en.runs[0]?.slice(5)).toEqual(['-v', 'Eddy (English (US))', '--', 'fixed the login redirect'])
+  expect(en.runs[0]?.slice(5)).toEqual(['--', 'fixed the login redirect'])
+})
+
+test('with defaultLanguage ko, Korean gets the default voice', { options: { defaultLanguage: 'ko' } }, async ($, on) => {
+  const ko = await boot($, on, {}, 'ko_KR: 고침')
+  await $.turn.complete(DONE)
+  await ko.clock.advance(0)
+  expect(ko.runs[0]?.slice(5)).toEqual(['--', '고침'])
+})
+
+test('with defaultLanguage ko, an English turn gets Eddy', { options: { defaultLanguage: 'ko' } }, async ($, on) => {
+  const en = await boot($, on, {}, 'en_US: fixed it')
+  await $.turn.complete(DONE)
+  await en.clock.advance(0)
+  expect(en.runs[0]?.slice(5, 7)).toEqual(['-v', 'Eddy (English (US))'])
 })
 
 test('a reply with no locale is said whole with the default voice, and the list is not read', async ($, on) => {

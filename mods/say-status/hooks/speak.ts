@@ -27,9 +27,11 @@ const quality = (name: string) => (name.includes('(Premium)') ? 0 : name.include
 
 // The voice for a locale: the `voice` option if it is a voice of that very locale, else the best non-novelty voice (Premium, Enhanced, normal)
 // of the full locale, else of its language. '' is the default voice. No locale: the option, or the default.
-export function pickVoice(voices: Voice[], locale: string, override: string): string {
+// The default language (two letters) is never auto-picked: the user's default voice speaks it (a Siri voice `say -v ?` does not list), so only the option can replace it.
+export function pickVoice(voices: Voice[], locale: string, override: string, defaultLanguage: string): string {
   if (!locale) return override
-  if (voices.find(v => v.name === override || v.name.startsWith(override + ' ('))?.locale === locale) return override
+  const own = voices.find(v => v.name === override || v.name.startsWith(override + ' ('))?.locale === locale ? override : ''
+  if (own || locale.slice(0, 2) === defaultLanguage) return own
   const ok = voices.filter(v => !NOVELTY.has(v.name))
   const same = ok.filter(v => v.locale === locale)
   const pool = same.length ? same : ok.filter(v => v.locale.slice(0, 2) === locale.slice(0, 2))

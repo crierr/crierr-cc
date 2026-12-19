@@ -9,6 +9,12 @@
       "title": "Voice",
       "description": "Passed to say -v, e.g. Samantha, for its own language only: other languages pick a voice by themselves. Empty: the system voice. List them with: say -v ?",
       "default": ""
+    },
+    "defaultLanguage": {
+      "type": "string",
+      "title": "Default language",
+      "description": "Two letters, e.g. en: the language your system voice speaks. It is said with the system voice (no say -v, so a Siri voice works) and never gets an automatic voice, unless Voice is set for it. Other languages pick a voice by themselves.",
+      "default": "en"
     }
   }
 }
