@@ -1,0 +1,6 @@
+{
+  "name": "english-coach",
+  "version": "0.1.0",
+  "description": "Checks the English of each prompt with Haiku and shows corrections as cards in a side pane",
+  "types": "./types/index.d.ts"
+}

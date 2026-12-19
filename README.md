@@ -30,6 +30,12 @@ Needs: nothing.
 7 minutes ago ░░░░░ 🔁
 ```
 
+### [english-coach](mods/english-coach/README.md)
+
+**Fix your English as you work.** Each prompt you type is checked with Haiku; corrections show as cards in a side pane and in the chat, and are logged to a file. Your own rules tell it what to leave alone.
+
+Needs: nothing. Each check is a small Haiku call, billed like any other request.
+
 ## Install
 
 Inside Claude Code:
