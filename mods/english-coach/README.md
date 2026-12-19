@@ -22,6 +22,8 @@ Type prompts as usual. When one has a mistake, a card appears in the side pane a
 - the sentence with the changed words struck out (−) and the fix (+)
 - a one-line reason, and ≈ a natural rewrite when the plain fix still reads clunky
 
+![english-coach: a chat card with the type tag, the struck-out and fixed lines, the reason and a natural rewrite](../../docs/screenshots/english-coach.png)
+
 Code, fenced blocks, quoted lines, commands and paths are not checked. Slash commands and prompts that did not come from you are skipped, and so are coord workers (sessions with `COORD_WORKER` set).
 
 | Command | Does |

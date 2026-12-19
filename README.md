@@ -36,6 +36,8 @@ Needs: nothing.
 
 Needs: nothing. Each check is a small Haiku call, billed like any other request.
 
+![english-coach: a chat card with the type tag, the struck-out and fixed lines, the reason and a natural rewrite](docs/screenshots/english-coach.png)
+
 ## Install
 
 Inside Claude Code:
