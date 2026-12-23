@@ -39,11 +39,12 @@ export function pickVoice(voices: Voice[], locale: string, override: string, def
 }
 
 // say runs in the background of a throwaway sh, so the call returns at once and nothing waits on the audio.
+// lockf lets one say play at a time across all sessions of the user: the others wait. The kernel drops the lock when its holder dies.
 // shortcut: a voice that starts with "-" is dropped (it would read as a say option), no other check.
 export const sayArgv = (voice: string, text: string) => [
   '/bin/sh',
   '-c',
-  '"$@" </dev/null >/dev/null 2>&1 &',
+  'lockf -k "$HOME/Library/Caches/say-status.lock" "$@" </dev/null >/dev/null 2>&1 &',
   'sh',
   'say',
   ...(voice && !voice.startsWith('-') ? ['-v', voice] : []),

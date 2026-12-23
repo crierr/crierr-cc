@@ -26,6 +26,13 @@ test('say runs detached, with the voice only when it is a plain one', () => {
   expect(sayArgv('', 'hi')[2]).toContain('&')
 })
 
+// The kit runs no real process, so this checks the script only: one kept lock file for every session, and no voice or text in it.
+test('say waits its turn under one lock, whatever the voice and text', () => {
+  const script = sayArgv('', 'hi')[2]
+  expect(script).toMatch(/^lockf -k "\$HOME\/Library\/Caches\/say-status\.lock" "\$@" .*&$/)
+  expect(sayArgv('Samantha', 'other')[2]).toBe(script)
+})
+
 // A cut of the real `say -v ?`: novelty voices, a Premium and an Enhanced Korean next to normal ones, a language with no voice of the region.
 const LIST = [
   'Albert              en_US    # Hello! My name is Albert.',

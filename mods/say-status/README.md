@@ -6,6 +6,8 @@ Speaks Claude's status aloud with the macOS `say` command, so you can look away 
 
 macOS (the `say` command). Each turn-end summary is a Haiku call, billed like any other request. It runs off the turn's path, and `say` runs detached, so nothing waits on Haiku or on the audio.
 
+One sentence plays at a time across all your sessions: `say` runs under a lock (`lockf`, part of macOS, on `~/Library/Caches/say-status.lock`), so later sentences wait for it and then play.
+
 ## Install
 
 ```
@@ -28,7 +30,7 @@ macOS (the `say` command). Each turn-end summary is a Haiku call, billed like an
 | `/say on` | Speak, in this session |
 | `/say off` | Stay silent (the default) |
 
-The choice is kept in the session only: other sessions, running or new, are not affected. `/clear` keeps it, and it is gone when the session ends; a new session always starts silent. Nothing is written to disk.
+The choice is kept in the session only: other sessions, running or new, are not affected. `/clear` keeps it, and it is gone when the session ends; a new session always starts silent. The choice is never written to disk.
 
 ## Settings
 
