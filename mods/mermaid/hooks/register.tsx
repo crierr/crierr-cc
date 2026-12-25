@@ -6,6 +6,8 @@ import { render } from './vendor/lovely-mermaid.js'
 
 /** The PNGs, one per diagram source, by `hash(source)`. */
 const inline = atom({ plugin: 'mermaid', key: 'inline' } as const, {} as Record<string, Picture>, { shape: 'inline-1' })
+/** Diagrams a click made large, by `requestId key`. A fence's requestId is its content's, so the same block in two replies toggles as one. */
+const large = atom({ plugin: 'mermaid', key: 'large' } as const, {} as Record<string, boolean>, { shape: 'large-1' })
 
 const OPENER = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)/
 
@@ -99,7 +101,7 @@ export function pngSize(base64: string) {
   return { width: u32(0), height: u32(4) }
 }
 
-/** Cells for a picture: one column per `density` pixels, at most the terminal's width, and less where its height would pass `maxRows`. */
+/** Cells for a picture: one column per `density` pixels (0 fills the room), at most the terminal's width, and less where its height would pass `maxRows`. */
 export function cells(width: number, height: number, cols: number, maxRows: number, density: number) {
   // shortcut: takes a cell as twice as tall as wide; other fonts stretch the picture a little.
   let columns = Math.max(1, Math.min(cols, 255, Math.ceil(width / density)))
@@ -199,7 +201,7 @@ async function copyImage($: EngineInterface, png: string) {
 }
 
 /** One diagram's drawing: the PNG in image view once made, else box art. When neither can be drawn, `kept` (the source) with why under it. */
-async function drawOne($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0] & { viewport?: { columns: number; rows: number } }, source: string, o: { view: View; density: number; mmdc: string; themes: Themes }, kept?: () => Promise<JSX.Element | null>) {
+async function drawOne($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0] & { requestId: string; viewport?: { columns: number; rows: number } }, source: string, o: { view: View; density: number; mmdc: string; themes: Themes }, kept?: () => Promise<JSX.Element | null>) {
   const { view, density, mmdc, themes } = o
   const { Box, Text, Button } = $.ui.resolve(e)
   const copyButton = (
@@ -223,7 +225,7 @@ async function drawOne($: EngineInterface, e: Parameters<EngineInterface['ui']['
   if (pic && 'file' in pic && e.surface === 'terminal') {
     const shown = pick(pic, cols, maxRows, density)
     const file = shown.file
-    const { Image, Link } = $.ui.resolve(e)
+    const { Image, Link, Client } = $.ui.resolve(e as typeof e & { surface: 'terminal' })
     // The icon is a file:// hyperlink, so Rex's Quick Look previews the PNG; the word is the button.
     const openButton = (
       <Box>
@@ -243,10 +245,16 @@ async function drawOne($: EngineInterface, e: Parameters<EngineInterface['ui']['
       </Button>
       </Box>
     )
-    const { columns, rows } = cells(shown.width, shown.height, cols, maxRows, density)
+    const isLarge = (await read($, large))[`${e.requestId} click:${hash(source)}`]
+    // Large may pass the screen's height, and scrolls; 255 rows is the most an Image takes.
+    const { columns, rows } = isLarge ? cells(shown.width, shown.height, cols, 255, 0) : cells(shown.width, shown.height, cols, maxRows, density)
     return (
       <Box flexDirection="column">
         <Image source={{ file, format: 'png', generation: pic.generation }} columns={columns} rows={rows} alt="Mermaid diagram (the terminal can't show images here)" />
+        {/* An Image takes no press, so a see-through Client over it takes the click. Not position="absolute": that slides onto what is below once the diagram's top scrolls away. */}
+        <Box marginTop={-rows}>
+          <Client key={`click:${hash(source)}`} module="./click.tsx" width={columns} height={rows} />
+        </Box>
         <Box gap={2}>
           {openButton}
           {copyButton}
@@ -313,6 +321,12 @@ export const register: Register = (on, options) => {
 
   on('session.end', async ($, e, next) => {
     await removeFiles($, e.sessionId) // the ending one's: after /clear the process goes on under another id
+    return next(e)
+  })
+
+  on('ui.message', async ($, e, next) => {
+    const id = `${e.requestId} ${e.element}`
+    await update($, large, all => ({ ...all, [id]: !all[id] }))
     return next(e)
   })
 

@@ -189,6 +189,26 @@ test('inline image: no taller than the terminal, less room for the prompt', { op
   await ui.unmount()
 })
 
+test('inline image: a click makes the diagram large, past the screen height too, another small again', { options: { view: 'image', density: 16 } }, async ($, on) => {
+  const { argv } = imageWorld(on)
+  const ui = await $.ui.mount({ ...CODE, viewport: { columns: 102, rows: 20 } })
+  await settle()
+  const size = async () => { const { columns, rows } = (await ui.find({ type: 'Image' }))!.props; return [columns, rows] }
+  const click = `click:${hash(CODE.props.source)}`
+  await ui.resize({ columns: 40, rows: 15, in: click })
+  expect(await size()).toEqual([40, 15])
+  await ui.pointer({ type: 'up', x: 40, y: 2, button: 'left', in: click }) // let go off the picture: no click
+  await ui.pointer({ type: 'up', x: 2, y: 2, button: 'right', in: click })
+  expect(await size()).toEqual([40, 15])
+  await ui.pointer({ type: 'up', x: 2, y: 2, button: 'left', in: click })
+  expect(await size()).toEqual([100, 38])
+  await ui.press({ key: `open:${hash(CODE.props.source)}` })
+  expect(argv.at(-1)?.[0]).toBe('open')
+  await ui.pointer({ type: 'up', x: 2, y: 2, button: 'left', in: click })
+  expect(await size()).toEqual([40, 15])
+  await ui.unmount()
+})
+
 test('an mmdc failure shows the box art and why', IMAGE, async ($, on) => {
   imageWorld(on, { exitCode: 1, stderr: 'Error: no browser' })
   const ui = await drawImage($)

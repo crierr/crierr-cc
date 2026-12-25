@@ -2,7 +2,7 @@
 
 Draws each ````mermaid```` block of a reply as a diagram. Inline in the terminal, the diagram takes the block's place and its source is hidden (a block it can't draw keeps its source); the stored reply, `/copy` and ctrl+o keep the source. A `.mmd` or `.mermaid` file a reply names (`docs/flow.mmd`, `[flow](flow.mmd)`, a `file://` URL) is read and drawn the same way.
 
-Under each inline diagram: **⎘ code** copies its mermaid source; in image view also **↗ open** (the PNG in your image viewer) and **⎘ img** (the PNG itself on the clipboard: macOS, or Linux with `wl-copy` or `xclip`).
+Under each inline diagram: **⎘ code** copies its mermaid source; in image view also **↗ open** (the PNG in your image viewer) and **⎘ img** (the PNG itself on the clipboard: macOS, or Linux with `wl-copy` or `xclip`). In image view, click the diagram to make it larger, click again to make it small.
 
 ## Requirements
 
@@ -49,6 +49,7 @@ Each finished diagram is drawn where its block was (in the desktop and other app
 
 - A block that can't be drawn keeps its source, with why under it: in image view the first lines of mmdc's error (`Parse error on line N`, the line, the pointer), in text view that the block is too wide, unsupported, or what the renderer dropped.
 - Text view uses [lovely-mermaid](https://github.com/badlogic/pi-mono), bundled. A sideways flowchart that is too wide is redrawn top to bottom, in image view too when that draws it bigger.
+- In image view a click draws the diagram at the terminal's full width; a tall one runs past the screen and scrolls. Another click brings back the small size. Clicks need fullscreen rendering (`/tui fullscreen`), and a text selection can't start on a diagram. The same ````mermaid```` block in two replies toggles as one.
 - Image view needs mermaid-cli: `npm i -g @mermaid-js/mermaid-cli`. PNGs go to `$TMPDIR/claude-mermaid/` and are deleted when the session ends.
 
 [← all mods](../../README.md)

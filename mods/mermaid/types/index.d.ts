@@ -9,6 +9,6 @@ export type Picture = ({ source: string; theme: string; generation: number } & S
 
 declare module 'claude-code' {
   interface PluginState {
-    mermaid: { inline: Shaped<Record<string, Picture>> }
+    mermaid: { inline: Shaped<Record<string, Picture>>; large: Shaped<Record<string, boolean>> }
   }
 }
