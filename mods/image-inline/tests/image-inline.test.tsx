@@ -181,7 +181,7 @@ test('an animated GIF is split into frames that play by blit until the Image is 
   const blits: string[] = []
   let gone = false
   on('ui.blit', (_$, e) => { blits.push((e as { source: { file: string } }).source.file); return { value: gone ? { deny: 'not mounted' } : {} } })
-  const ui = await $.ui.mount({ ...reply('Look: spin.gif'), surface: 'terminal' })
+  const ui = await $.ui.mount({ ...reply('Look: spin.gif'), surface: 'terminal', viewport: { columns: 80, rows: 40 } })
   await clock.settle()
   const base = `/tmp-x/claude-image-inline/s1-${hash('spin.gif')}`
   expect(argv.find(a => a[1] === 'identify')).toEqual(['magick', 'identify', '-format', '%T\n', '/proj/spin.gif'])
@@ -192,10 +192,21 @@ test('an animated GIF is split into frames that play by blit until the Image is 
   await clock.advance(100)
   await clock.advance(30)
   expect(blits.slice(1)).toEqual([`${base}-002.png`, `${base}-000.png`])
+  const click = { button: 'left', in: `click-${hash('spin.gif')}` } as const
+  await ui.resize({ columns: 53, rows: 20, in: click.in })
+  for (const columns of [76, 53]) { // large, then small: the frames play on under the same key
+    await ui.pointer({ type: 'up', x: 1, y: 1, ...click })
+    expect((await ui.find({ type: 'Image' }))?.props).toMatchObject({ key: `img-${hash('spin.gif')}`, columns })
+    await clock.advance(50)
+    expect(blits.at(-1)).toBe(`${base}-001.png`)
+    await clock.advance(130)
+    expect(blits.at(-1)).toBe(`${base}-000.png`)
+  }
+  const played = blits.length
   gone = true
   await clock.advance(50)
   await clock.advance(1000)
-  expect(blits.length).toBe(4)
+  expect(blits.length).toBe(played + 1)
   await ui.unmount()
 })
 
@@ -221,4 +232,28 @@ test('an animated SVG is drawn by one Chrome run into a sheet of frames; a still
   // Sized as the SVG's 640 by 480 still, not its 240 by 180 frames (30 by 12).
   expect(images[0]!.props).toMatchObject({ columns: 53, rows: 20 })
   await ui.unmount()
+})
+
+test('a click makes a picture large, another small again, each reply apart; its buttons stay', async ($, on) => {
+  const { argv } = world(on, { '/proj/a.png': HEAD, '/proj/b.png': SMALL })
+  const at = { surface: 'terminal', viewport: { columns: 124, rows: 40 } } as const
+  const ui = await $.ui.mount({ ...reply('a.png\n\nb.png'), ...at })
+  const other = await $.ui.mount({ ...reply('b.png'), ...at, requestId: 'm2' })
+  await settle()
+  const sizes = async (of: typeof ui) => (await of.findAll({ type: 'Image' })).map(i => [i.props.columns, i.props.rows])
+  const click = `click-${hash('b.png')}`
+  const left = { button: 'left', in: click } as const
+  await ui.resize({ columns: 30, rows: 12, in: click })
+  await ui.pointer({ type: 'up', x: -1, y: 2, ...left }) // let go off the picture: no click
+  await ui.pointer({ type: 'up', x: 2, y: 2, button: 'right', in: click })
+  expect(await sizes(ui)).toEqual([[53, 20], [30, 12]])
+  await ui.pointer({ type: 'up', x: 2, y: 2, ...left })
+  expect(await sizes(ui)).toEqual([[53, 20], [107, 40]]) // past 2 px a cell, to the terminal's height
+  expect(await sizes(other)).toEqual([[30, 12]])
+  await ui.press({ key: `open-${hash('b.png')}` })
+  expect(argv.at(-1)).toEqual(['open', '/proj/b.png'])
+  await ui.pointer({ type: 'up', x: 2, y: 2, ...left })
+  expect(await sizes(ui)).toEqual([[53, 20], [30, 12]])
+  await ui.unmount()
+  await other.unmount()
 })

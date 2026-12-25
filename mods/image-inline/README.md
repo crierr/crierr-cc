@@ -1,6 +1,6 @@
 # image-inline
 
-When a reply names an image, the image is drawn right after the paragraph that names it, with buttons below it: **↗ open** opens the file in your image viewer, or the URL in your browser; **⎘ copy** puts the image itself on the clipboard (macOS, or Linux with `wl-copy` or `xclip`).
+When a reply names an image, the image is drawn right after the paragraph that names it, with buttons below it: **↗ open** opens the file in your image viewer, or the URL in your browser; **⎘ copy** puts the image itself on the clipboard (macOS, or Linux with `wl-copy` or `xclip`). Click the image to make it larger, click again to make it small.
 
 ## Requirements
 
@@ -38,6 +38,7 @@ Without it, images show only when a reply happens to name one.
 - Finds markdown images (`![alt](…)`), `file://` and `http(s)://` URLs, and bare or relative paths (`~/…`, `./…`). Paths in fenced code blocks are skipped.
 - Formats: PNG, JPEG, GIF, WebP, AVIF and SVG. Non-PNG files are converted with macOS `sips`, so on other systems only PNG shows.
 - Animated GIFs play, at their own frame delays. Animated SVGs (SMIL `<animate…>`/`<set>` or CSS `@keyframes`) play too: one headless Chrome run draws up to 64 frames of the loop (its longest duration, 2 s when unknown, 10 s at most). The SVG's own scripts and network loads are blocked while it is drawn.
+- A click makes an image as large as the terminal's width and height allow, its shape kept; another click brings back the small size. Each image toggles on its own, and animations keep playing. Clicks need fullscreen rendering (`/tui fullscreen`), and a text selection can't start on an image.
 - A path that leads to no file draws nothing.
 - Images named in one paragraph (or one list or table) are drawn together after it.
 - Web images wait behind a **Load image from …** button by default. Loading downloads with `curl` (20 MB and 20 s limits).

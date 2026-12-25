@@ -7,6 +7,8 @@ import type { Shot } from '../types'
 const shots = atom({ plugin: 'image-inline', key: 'shots' } as const, {} as Record<string, Shot>, { shape: 'shots-1' })
 /** Web images the person pressed Load on, by `hash(target)`. */
 const allowed = atom({ plugin: 'image-inline', key: 'allowed' } as const, {} as Record<string, true>, { shape: 'allowed-1' })
+/** Pictures a click made large, by `requestId key`: the same image in two replies toggles apart. */
+const large = atom({ plugin: 'image-inline', key: 'large' } as const, {} as Record<string, boolean>, { shape: 'large-1' })
 
 const EXT = String.raw`\.(?:png|jpe?g|gif|webp|avif|svg)`
 const MARKDOWN = /!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g
@@ -67,10 +69,10 @@ export function pngSize(base64: string) {
   return size.width && size.height ? size : null
 }
 
-/** Cells for a picture: at most `cols` wide and `maxRows` tall, never wider than it was drawn at 2 px a cell. */
-export function cells(width: number, height: number, cols: number, maxRows: number) {
+/** Cells for a picture: at most `cols` wide and `maxRows` tall, and one column per `density` pixels; 0 fills the room. */
+export function cells(width: number, height: number, cols: number, maxRows: number, density = 8) {
   // shortcut: takes a cell as about 8 by 16 px; other fonts stretch the picture a little.
-  let columns = Math.max(1, Math.min(cols, 255, Math.ceil(width / 8)))
+  let columns = Math.max(1, Math.min(cols, 255, Math.ceil(width / density)))
   let rows = Math.max(1, Math.ceil((columns * height) / width / 2))
   if (rows > maxRows) {
     rows = Math.max(1, Math.min(maxRows, 255))
@@ -280,14 +282,20 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  on('ui.message', async ($, e, next) => {
+    const id = `${e.requestId} ${e.element}`
+    await update($, large, all => ({ ...all, [id]: !all[id] }))
+    return next(e)
+  })
+
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     // Only the terminal has Image.
     if (e.surface !== 'terminal') return next(e)
     const spots = imageSpots(e.props.text)
     const targets = [...spots.keys()].filter(t => web !== 'local only' || !isWeb(t))
     if (!targets.length) return next(e)
-    const { Box, Text, Button, Image, Link } = $.ui.resolve(e)
-    const [have, ok] = await Promise.all([read($, shots), read($, allowed)])
+    const { Box, Text, Button, Image, Link, Client } = $.ui.resolve(e)
+    const [have, ok, big] = await Promise.all([read($, shots), read($, allowed), read($, large)])
     const cols = Math.max(10, (e.viewport?.columns ?? 80) - 4)
     // Each image is drawn after the paragraph that names it: drawn, by where that paragraph ends.
     const drawn = new Map<number, RenderChildren[]>()
@@ -328,13 +336,19 @@ export const register: Register = (on, options) => {
         push(<Box flexDirection="column">{label}<Text dimColor>{`No preview: ${shot.error}`}</Text></Box>)
         continue
       }
-      const { columns, rows } = cells(shot.width, shot.height, cols, maxRows)
+      const { columns, rows } = big[`${e.requestId} click-${key}`]
+        ? cells(shot.width, shot.height, cols, Math.min(255, Math.max(maxRows, e.viewport?.rows ?? 0)), 0)
+        : cells(shot.width, shot.height, cols, maxRows)
       // The original, not shot.file: a converted or downloaded PNG is deleted when the session ends.
       if (shot.frames) play($, e.requestId, `img-${key}`, shot.frames)
       const where = isWeb(target) ? target : await localPath($, target)
       push(
         <Box flexDirection="column">
           <Image key={`img-${key}`} source={{ file: shot.file, format: 'png', generation: shot.generation }} columns={columns} rows={rows} alt={`Image: ${target} (the terminal can't show images here)`} />
+          {/* An Image takes no press, so a see-through Client over it takes the click. Not position="absolute": that slides onto what is below once the picture's top scrolls away. */}
+          <Box marginTop={-rows}>
+            <Client key={`click-${key}`} module="./click.tsx" width={columns} height={rows} />
+          </Box>
           <Box gap={2}>
           {/* The icon is a hyperlink to the original, so Rex's Quick Look previews it; the word is the button. */}
           <Box>
