@@ -1,15 +1,15 @@
 {
   "name": "cache-timer",
-  "version": "0.2.0",
-  "description": "Countdown to prompt cache expiry above the prompt, with optional keepwarm or auto-handoff",
+  "version": "0.3.0",
+  "description": "A line above the prompt once the prompt cache has expired, with optional keepwarm pings",
   "types": "./types/index.d.ts",
   "userConfig": {
     "mode": {
       "type": "string",
       "title": "Mode",
-      "description": "default: show only. keepwarm: ping 1 min before expiry. auto-handoff: start with the handoff button on (writes .claude/HANDOFF.md 1 min before expiry, after any keepwarm pings).",
+      "description": "default: show only. keepwarm: ping 1 min before expiry.",
       "default": "default",
-      "options": ["default", "keepwarm", "auto-handoff"]
+      "options": ["default", "keepwarm"]
     },
     "ttlSeconds": {
       "type": "number",

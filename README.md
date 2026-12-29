@@ -22,12 +22,12 @@ Needs: an image-capable terminal; macOS (`sips`) for formats other than PNG; `cu
 
 ### [cache-timer](mods/cache-timer/README.md)
 
-**Send your next prompt while the cache is warm.** A band above the prompt shows how long ago you last prompted and turns yellow, then red, as the prompt cache expires. Optional keepwarm pings or auto-handoff.
+**Know when the prompt cache is gone.** One line above the prompt says `cache expired` once it has; nothing shows while it is warm. Optional keepwarm pings hold it while you're idle.
 
 Needs: nothing.
 
 ```
-7 minutes ago ░░░░░ 🔁
+cache expired
 ```
 
 ### [english-coach](mods/english-coach/README.md)

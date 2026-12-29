@@ -7,7 +7,7 @@
     {
       "name": "cache-timer",
       "source": "./mods/cache-timer",
-      "description": "Countdown to prompt cache expiry above the prompt, with optional keepwarm or auto-handoff"
+      "description": "A line above the prompt once the prompt cache has expired, with optional keepwarm pings"
     },
     {
       "name": "mermaid",

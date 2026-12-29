@@ -1,10 +1,10 @@
 # cache-timer
 
-A band above the prompt shows how long ago you last sent a prompt, so you know when the prompt cache expires.
+One line above the prompt tells you the prompt cache has expired. Optional keepwarm pings hold it while you are idle.
 
 ## Requirements
 
-Nothing beyond Claude Code. Keepwarm pings and auto-handoff are model calls, billed like any other request.
+Nothing beyond Claude Code. Keepwarm pings are model calls, billed like any other request.
 
 ## Install
 
@@ -18,22 +18,20 @@ Change settings with `/config`.
 
 ## Usage
 
-The band looks like this:
+Once the prompt cache has expired, a line shows above the prompt:
 
 ```
-7 minutes ago ░░░░░ 🔁
+cache expired
 ```
 
-- The text turns from green to yellow in the last 2 minutes before the prompt cache expires, and to red with `(cache expired)` after.
-- The bar fills as time passes.
-- 🔁 toggles auto-handoff. When on (`->✏️`), a minute before the cache expires the mod writes `.claude/HANDOFF.md` for a fresh session to continue from.
+It goes away when the next model request restarts the cache. While the cache is warm, and before the first request, the mod shows nothing.
 
 | Setting | Values | Default |
 | --- | --- | --- |
-| Mode | `default`: show only. `keepwarm`: ping the model 1 minute before expiry. `auto-handoff`: start with handoff on | `default` |
+| Mode | `default`: show only. `keepwarm`: ping the model 1 minute before expiry | `default` |
 | Cache TTL (seconds) | `300` for a 5-minute cache, `3600` for 1 hour | `300` |
 | Max keepwarm pings while idle | number; each ping re-reads the whole context | `6` |
 
-Keepwarm pings and handoffs are model calls, billed like any other request.
+Keepwarm pings are model calls, billed like any other request. A failed ping shows one toast and is not retried: the cache expires unless a new request restarts it.
 
 [← all mods](../../README.md)
