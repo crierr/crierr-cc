@@ -4,15 +4,17 @@ import type { ModelForkResult, On, RenderElement } from 'claude-code'
 
 const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 
-function bottom(on: On) {
+function bottom(on: On, empty = false) {
   const b = { forks: 0, toasts: [] as string[], fail: false, throws: false, hold: undefined as Promise<void> | undefined }
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('turn.step', async function* (_$, e) {
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
   })
   on('ui.status', () => ({ value: undefined }))
-  // What sits below the mod: seen only when it passes the render on.
-  on('ui.render', ($, e) => h($.ui.resolve(e).Text, {}, 'below') as RenderElement)
+  // A hook beneath the mod in cache-timer's own row. One not naming the plugin gets a row of its own
+  // instead, which shows whether or not the mod calls next.
+  on('ui.render', { component: 'AbovePrompt', plugin: 'cache-timer' }, ($, e) =>
+    (empty ? { type: 'engine', ref: 0 } : h($.ui.resolve(e).Text, {}, 'below')) as RenderElement)
   on('ui.toast', (_$, e) => { b.toasts.push(e.text); return { value: undefined } })
   on('model.fork', async (): Promise<{ value: ModelForkResult }> => {
     b.forks++
@@ -35,17 +37,17 @@ const BAND = {
   props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
 
-// The text of the row above the prompt: the mod's, or 'below' when it passes on.
+// The texts above the prompt, top to bottom: the mod's line, then 'below' from what sits beneath.
 async function band($: Engine) {
   const ui = await $.ui.mount(BAND)
-  const text = (await ui.find({ type: 'Text' }))?.text
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   await ui.unmount()
-  return text
+  return texts.join('|')
 }
 
 const start = ($: Engine) => $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
 
-test('no row while warm; expired row until the next request', async ($, on) => {
+test('no row while warm; expired line above what is beneath, until the next request', async ($, on) => {
   const clock = mock.clock(on)
   const b = bottom(on)
   await start($)
@@ -55,9 +57,9 @@ test('no row while warm; expired row until the next request', async ($, on) => {
   await clock.advance(299_000)
   expect(await band($)).toBe('below')
   await clock.advance(1000)
-  expect(await band($)).toBe('cache expired')
+  expect(await band($)).toBe('cache expired|below')
   await step($, 'sub') // a subagent's request doesn't touch the main cache
-  expect(await band($)).toBe('cache expired')
+  expect(await band($)).toBe('cache expired|below')
   await step($)
   expect(await band($)).toBe('below')
   expect(b.forks).toBe(0)
@@ -76,7 +78,7 @@ test('keepwarm: pings 1 min before, up to the cap; a request resets it', { optio
   expect(b.forks).toBe(2)
   await clock.advance(600_000)
   expect(b.forks).toBe(2)
-  expect(await band($)).toBe('cache expired')
+  expect(await band($)).toBe('cache expired|below')
   await step($)
   await clock.advance(240_000)
   expect(b.forks).toBe(3)
@@ -92,7 +94,7 @@ for (const how of ['fail', 'throws'] as const) {
     await clock.advance(299_000)
     expect(await band($)).toBe('below')
     await clock.advance(1000) // the failed ping didn't restart the TTL
-    expect(await band($)).toBe('cache expired')
+    expect(await band($)).toBe('cache expired|below')
     await clock.advance(600_000)
     expect(b.forks).toBe(1)
     expect(b.toasts.length).toBe(1)
@@ -130,5 +132,14 @@ test('old auto-handoff mode acts as default', { options: { mode: 'auto-handoff' 
   await step($)
   await clock.advance(900_000)
   expect(b.forks).toBe(0)
+  expect(await band($)).toBe('cache expired|below')
+})
+
+test('expired with nothing beneath: just the line', async ($, on) => {
+  const clock = mock.clock(on)
+  bottom(on, true) // what next(e) answers when no plugin draws beneath
+  await start($)
+  await step($)
+  await clock.advance(300_000)
   expect(await band($)).toBe('cache expired')
 })

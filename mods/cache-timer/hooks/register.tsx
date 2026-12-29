@@ -68,9 +68,11 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (!(await read($, expired)) || e.props.hasSurvey) return next(e)
     const { Box, Text } = $.ui.resolve(e)
+    // What other hooks draw beneath goes under the line; nothing beneath takes no row.
     return (
-      <Box>
+      <Box flexDirection="column">
         <Text color="error">cache expired</Text>
+        {await next(e)}
       </Box>
     )
   })
