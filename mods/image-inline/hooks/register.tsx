@@ -318,6 +318,7 @@ export const register: Register = (on, options) => {
     // Each image is drawn after the paragraph that names it: drawn, by where that paragraph ends.
     const drawn = new Map<number, RenderChildren[]>()
     let count = 0
+    const showRows = new Set<RenderChildren>()
     for (const target of targets) {
       if (count >= maxImages) break
       const at = paragraphEnd(e.props.text, spots.get(target)!)
@@ -357,16 +358,23 @@ export const register: Register = (on, options) => {
       const where = isWeb(target) ? target : await localPath($, target)
       const id = `${e.requestId} ${key}`
       // The built-in thumbnail is a still, so an animation always draws.
-      const toggle = known[where] && !shot.frames && (
+      const hidable = known[where] && !shot.frames
+      // A collapsed row names its file inside the button. The paragraph names it just above: only several images there need telling apart.
+      let rowName = ''
+      if (hidable && !open[id]) {
+        const peers = targets.filter(t => !('missing' in (have[hash(t)] ?? {})) && paragraphEnd(e.props.text, spots.get(t)!) === at)
+        if (peers.length > 1) rowName = peers.some(t => t !== target && fileName(t) === fileName(target)) ? target : fileName(target)
+      }
+      const toggle = hidable && (
         <Button key={`show-${key}`} label={open[id] ? 'hide' : 'show'} plain dimColor onPress={() => update($, shown, all => ({ ...all, [id]: !all[id] }))}>
-          <Text color="suggestion">{open[id] ? '▾' : '▸'}</Text>{open[id] ? ' hide' : ' show'}
+          <Text color="suggestion">{open[id] ? '▾' : '▸'}</Text>{open[id] ? ' hide' : ' show'}{rowName && ' '}{rowName && <Text dimColor>{rowName}</Text>}
         </Button>
       )
       if (toggle && !open[id]) {
-        // The paragraph names it just above: only several images there need telling apart.
-        const peers = targets.filter(t => !('missing' in (have[hash(t)] ?? {})) && paragraphEnd(e.props.text, spots.get(t)!) === at)
-        const name = peers.some(t => t !== target && fileName(t) === fileName(target)) ? target : fileName(target)
-        push(<Box gap={1}>{toggle}{peers.length > 1 && <Text dimColor>{name}</Text>}</Box>)
+        // The list has a blank line between items: a row right under another row takes it back.
+        const row = <Box marginTop={showRows.has(list.at(-1)!) ? -1 : 0}>{toggle}</Box>
+        showRows.add(row)
+        push(row)
         continue
       }
       const { columns, rows } = big[`${e.requestId} click-${key}`]

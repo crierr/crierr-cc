@@ -306,7 +306,7 @@ test('with REPL-read images on "show button", a REPL read shows ▸ show too; GI
   const img = (name: string) => `img-${hash(name)}`
   expect(await drawn(ui)).toEqual([img('sub.png'), img('spin.gif')])
   expect(await drawn(vector)).toEqual([img('orbit.svg')])
-  expect((await ui.find({ key: `show-${hash('b.png')}` }))?.text).toBe('▸ show')
+  expect((await ui.find({ key: `show-${hash('b.png')}` }))?.text).toBe('▸ show b.png')
   await ui.press({ key: `show-${hash('a.png')}` })
   expect(await drawn(ui)).toEqual([img('a.png'), img('sub.png'), img('spin.gif')])
   await ui.unmount()
@@ -324,5 +324,12 @@ test('▸ show stands alone for one image in a paragraph; several get file names
   await settle()
   const labels = (await ui.findAll({ type: 'Text', text: /\.png$/ })).map(t => t.text)
   expect(labels).toEqual(['beach.png', 'coast.png', 'x/same.png', 'y/same.png', 'z/logo.png']) // the unfetched URL still shows its Load box
+  // The name is part of the button, so a click on it presses too.
+  expect((await ui.find({ key: `show-${hash('two/beach.png')}` }))?.text).toBe('▸ show beach.png')
+  expect((await ui.find({ key: `show-${hash('one/solo.png')}` }))?.text).toBe('▸ show')
+  // Rows stack: every row but a paragraph's first takes back the list's blank line.
+  type Node = { props?: { gap?: number; marginTop?: number }; children?: Node[] }
+  const lists = ((await ui.drawn()) as Node).children!.filter(k => k.props?.gap === 1)
+  expect(lists.map(l => l.children!.map(c => c.props!.marginTop ?? 0))).toEqual([[0], [0, -1], [0, -1], [0, 0]])
   await ui.unmount()
 })
