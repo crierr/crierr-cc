@@ -312,3 +312,17 @@ test('with REPL-read images on "show button", a REPL read shows ▸ show too; GI
   await ui.unmount()
   await vector.unmount()
 })
+
+test('▸ show stands alone for one image in a paragraph; several get file names, full paths when the names match', { options: { maxImages: 9 } }, async ($, on) => {
+  mock.clock(on)
+  const paths = ['one/solo.png', 'two/beach.png', 'two/coast.png', 'x/same.png', 'y/same.png', 'z/logo.png']
+  world(on, Object.fromEntries(paths.map(p => [`/proj/${p}`, HEAD])))
+  on('tool.call', () => ({ result: { type: 'image' } }) as never)
+  for (const p of paths) await $.tool.call({ tool: 'Read', file_path: `/proj/${p}` })
+  const text = 'one/solo.png and gone.png\n\ntwo/beach.png two/coast.png\n\nx/same.png y/same.png\n\nz/logo.png https://example.com/a/logo.png?v=2'
+  const ui = await $.ui.mount({ ...reply(text), surface: 'terminal' })
+  await settle()
+  const labels = (await ui.findAll({ type: 'Text', text: /\.png$/ })).map(t => t.text)
+  expect(labels).toEqual(['beach.png', 'coast.png', 'x/same.png', 'y/same.png', 'z/logo.png']) // the unfetched URL still shows its Load box
+  await ui.unmount()
+})

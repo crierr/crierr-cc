@@ -57,6 +57,8 @@ export function paragraphEnd(text: string, at: number) {
 
 export const isWeb = (target: string) => /^https?:\/\//i.test(target)
 
+const fileName = (target: string) => (target.includes('://') ? target.replace(/[?#].*$/, '') : target).split('/').pop()!
+
 /** djb2, base 36: a short stable name for a target. */
 export function hash(s: string) {
   let h = 5381
@@ -361,7 +363,10 @@ export const register: Register = (on, options) => {
         </Button>
       )
       if (toggle && !open[id]) {
-        push(<Box gap={1}>{toggle}{label}</Box>)
+        // The paragraph names it just above: only several images there need telling apart.
+        const peers = targets.filter(t => !('missing' in (have[hash(t)] ?? {})) && paragraphEnd(e.props.text, spots.get(t)!) === at)
+        const name = peers.some(t => t !== target && fileName(t) === fileName(target)) ? target : fileName(target)
+        push(<Box gap={1}>{toggle}{peers.length > 1 && <Text dimColor>{name}</Text>}</Box>)
         continue
       }
       const { columns, rows } = big[`${e.requestId} click-${key}`]
