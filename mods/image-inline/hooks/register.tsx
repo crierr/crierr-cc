@@ -9,7 +9,7 @@ const shots = atom({ plugin: 'image-inline', key: 'shots' } as const, {} as Reco
 const allowed = atom({ plugin: 'image-inline', key: 'allowed' } as const, {} as Record<string, true>, { shape: 'allowed-1' })
 /** Pictures a click made large, by `requestId key`: the same image in two replies toggles apart. */
 const large = atom({ plugin: 'image-inline', key: 'large' } as const, {} as Record<string, boolean>, { shape: 'large-1' })
-/** Images Claude read directly, not in a REPL script, by absolute path: Claude Code usually draws its own thumbnail of these. */
+/** Images Claude read, by absolute path, to show as ▸ show: direct Reads, and REPL-script ones when the setting asks. */
 const seen = atom({ plugin: 'image-inline', key: 'seen' } as const, {} as Record<string, true>, { shape: 'seen-1' })
 /** Read images a press on ▸ show drew, by `requestId key`. */
 const shown = atom({ plugin: 'image-inline', key: 'shown' } as const, {} as Record<string, boolean>, { shape: 'shown-1' })
@@ -279,6 +279,7 @@ export const register: Register = (on, options) => {
   const web = String(options.web ?? 'ask')
   const maxRows = Math.max(2, Number(options.maxRows) || 20)
   const maxImages = Math.max(1, Number(options.maxImages) || 4)
+  const hideRepl = options.replReads === 'show button'
 
   on('session.end', async ($, e, next) => {
     const temp = Object.values(await read($, shots)).flatMap(s => ('file' in s && s.isTemp ? [s.file, ...(s.frames ?? []).map(f => f.file)] : []))
@@ -286,11 +287,11 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // A subagent's Read has no thumbnail in this transcript, and one inside a REPL script often gets none.
+  // A subagent's Read has no thumbnail in this transcript, and one inside a REPL script often gets none (the setting can hide those anyway).
   on('tool.call', { tool: 'Read' }, async ($, e, next) => {
     const r = await next(e)
     // A REPL script's call ids start with `repl_`, or `toolu_cc_` under `claude -p`; both prefixes are undocumented.
-    if (!e.agentId && !/^(?:repl|toolu_cc)_/.test(e.tool_use_id) && !r.deny && !r.isError && r.result?.type === 'image') {
+    if (!e.agentId && (hideRepl || !/^(?:repl|toolu_cc)_/.test(e.tool_use_id)) && !r.deny && !r.isError && r.result?.type === 'image') {
       const path = await localPath($, e.file_path)
       await update($, seen, all => ({ ...all, [path]: true as const }), { lasts: 'transcript' })
     }

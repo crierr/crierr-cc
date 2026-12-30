@@ -15,6 +15,16 @@
         "local only"
       ]
     },
+    "replReads": {
+      "type": "string",
+      "title": "REPL-read images",
+      "description": "An image Claude read inside a REPL script (Code Mode). draw: draw it under the reply. show button: only ▸ show next to its path, as for a direct Read; a click draws it. Animated GIFs and SVGs always draw.",
+      "default": "draw",
+      "options": [
+        "draw",
+        "show button"
+      ]
+    },
     "maxRows": {
       "type": "number",
       "title": "Image height (rows)",

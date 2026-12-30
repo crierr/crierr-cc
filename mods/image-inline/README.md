@@ -39,7 +39,7 @@ Without it, images show only when a reply happens to name one.
 - Formats: PNG, JPEG, GIF, WebP, AVIF and SVG. Non-PNG files are converted with macOS `sips`, so on other systems only PNG shows.
 - Animated GIFs play, at their own frame delays. Animated SVGs (SMIL `<animate…>`/`<set>` or CSS `@keyframes`) play too: one headless Chrome run draws up to 64 frames of the loop (its longest duration, 2 s when unknown, 10 s at most). The SVG's own scripts and network loads are blocked while it is drawn.
 - A click makes an image as large as the terminal's width and height allow, its shape kept; another click brings back the small size. Each image toggles on its own, and animations keep playing. Clicks need fullscreen rendering (`/tui fullscreen`), and a text selection can't start on an image.
-- An image Claude itself read in this session with a direct Read call shows only **▸ show** next to its path, because Claude Code usually draws a small thumbnail of it. Press it to draw the picture, and **▾ hide** to put it away. Animated GIFs and SVGs always draw, as that thumbnail doesn't play. Images read inside a REPL script (Code Mode) always draw too, as they often get no thumbnail; when one does, the image shows twice. Claude Code sometimes skips its thumbnail, and a mod can't tell; ▸ show is there then too.
+- An image Claude itself read in this session with a direct Read call shows only **▸ show** next to its path, because Claude Code usually draws a small thumbnail of it. Press it to draw the picture, and **▾ hide** to put it away. Animated GIFs and SVGs always draw, as that thumbnail doesn't play. Images read inside a REPL script (Code Mode) draw too by default, as they often get no thumbnail; when one does, the image shows twice. Set **REPL-read images** to `show button` to give them ▸ show as well. Claude Code sometimes skips its thumbnail, and a mod can't tell; ▸ show is there then too.
 - A path that leads to no file draws nothing.
 - Images named in one paragraph (or one list or table) are drawn together after it.
 - Web images wait behind a **Load image from …** button by default. Loading downloads with `curl` (20 MB and 20 s limits).
@@ -50,5 +50,6 @@ Without it, images show only when a reply happens to name one.
 | Web images | `ask`: a Load button per image. `always`: fetch at once. `local only`: never fetch | `ask` |
 | Image height (rows) | number | `20` |
 | Images per reply block | number | `4` |
+| REPL-read images | `draw`: draw images read inside a REPL script. `show button`: ▸ show, as for a direct Read | `draw` |
 
 [← all mods](../../README.md)
