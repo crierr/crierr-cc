@@ -9,6 +9,10 @@ const shots = atom({ plugin: 'image-inline', key: 'shots' } as const, {} as Reco
 const allowed = atom({ plugin: 'image-inline', key: 'allowed' } as const, {} as Record<string, true>, { shape: 'allowed-1' })
 /** Pictures a click made large, by `requestId key`: the same image in two replies toggles apart. */
 const large = atom({ plugin: 'image-inline', key: 'large' } as const, {} as Record<string, boolean>, { shape: 'large-1' })
+/** Images Claude read directly, not in a REPL script, by absolute path: Claude Code usually draws its own thumbnail of these. */
+const seen = atom({ plugin: 'image-inline', key: 'seen' } as const, {} as Record<string, true>, { shape: 'seen-1' })
+/** Read images a press on ▸ show drew, by `requestId key`. */
+const shown = atom({ plugin: 'image-inline', key: 'shown' } as const, {} as Record<string, boolean>, { shape: 'shown-1' })
 
 const EXT = String.raw`\.(?:png|jpe?g|gif|webp|avif|svg)`
 const MARKDOWN = /!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g
@@ -282,6 +286,17 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // A subagent's Read has no thumbnail in this transcript, and one inside a REPL script often gets none.
+  on('tool.call', { tool: 'Read' }, async ($, e, next) => {
+    const r = await next(e)
+    // A REPL script's call ids start with `repl_`, or `toolu_cc_` under `claude -p`; both prefixes are undocumented.
+    if (!e.agentId && !/^(?:repl|toolu_cc)_/.test(e.tool_use_id) && !r.deny && !r.isError && r.result?.type === 'image') {
+      const path = await localPath($, e.file_path)
+      await update($, seen, all => ({ ...all, [path]: true as const }), { lasts: 'transcript' })
+    }
+    return r
+  })
+
   on('ui.message', async ($, e, next) => {
     const id = `${e.requestId} ${e.element}`
     await update($, large, all => ({ ...all, [id]: !all[id] }))
@@ -295,7 +310,7 @@ export const register: Register = (on, options) => {
     const targets = [...spots.keys()].filter(t => web !== 'local only' || !isWeb(t))
     if (!targets.length) return next(e)
     const { Box, Text, Button, Image, Link, Client } = $.ui.resolve(e)
-    const [have, ok, big] = await Promise.all([read($, shots), read($, allowed), read($, large)])
+    const [have, ok, big, known, open] = await Promise.all([read($, shots), read($, allowed), read($, large), read($, seen), read($, shown)])
     const cols = Math.max(10, (e.viewport?.columns ?? 80) - 4)
     // Each image is drawn after the paragraph that names it: drawn, by where that paragraph ends.
     const drawn = new Map<number, RenderChildren[]>()
@@ -336,12 +351,23 @@ export const register: Register = (on, options) => {
         push(<Box flexDirection="column">{label}<Text dimColor>{`No preview: ${shot.error}`}</Text></Box>)
         continue
       }
+      const where = isWeb(target) ? target : await localPath($, target)
+      const id = `${e.requestId} ${key}`
+      // The built-in thumbnail is a still, so an animation always draws.
+      const toggle = known[where] && !shot.frames && (
+        <Button key={`show-${key}`} label={open[id] ? 'hide' : 'show'} plain dimColor onPress={() => update($, shown, all => ({ ...all, [id]: !all[id] }))}>
+          <Text color="suggestion">{open[id] ? '▾' : '▸'}</Text>{open[id] ? ' hide' : ' show'}
+        </Button>
+      )
+      if (toggle && !open[id]) {
+        push(<Box gap={1}>{toggle}{label}</Box>)
+        continue
+      }
       const { columns, rows } = big[`${e.requestId} click-${key}`]
         ? cells(shot.width, shot.height, cols, Math.min(255, Math.max(maxRows, e.viewport?.rows ?? 0)), 0)
         : cells(shot.width, shot.height, cols, maxRows)
       // The original, not shot.file: a converted or downloaded PNG is deleted when the session ends.
       if (shot.frames) play($, e.requestId, `img-${key}`, shot.frames)
-      const where = isWeb(target) ? target : await localPath($, target)
       push(
         <Box flexDirection="column">
           <Image key={`img-${key}`} source={{ file: shot.file, format: 'png', generation: shot.generation }} columns={columns} rows={rows} alt={`Image: ${target} (the terminal can't show images here)`} />
@@ -370,6 +396,7 @@ export const register: Register = (on, options) => {
           <Button key={`copy-${key}`} label="copy" plain dimColor onPress={() => copyImage($, shot.file)}>
             <Text color="suggestion">⎘</Text> copy
           </Button>
+          {toggle}
           </Box>
         </Box>,
       )

@@ -257,3 +257,35 @@ test('a click makes a picture large, another small again, each reply apart; its 
   await ui.unmount()
   await other.unmount()
 })
+
+test('an image Claude read directly shows only ▸ show until pressed; one read in a REPL script, an animated GIF and an unread image still draw', async ($, on) => {
+  mock.clock(on)
+  world(on, { '/proj/a.png': HEAD, '/proj/b.png': HEAD, '/proj/failed.png': HEAD, '/proj/nested.png': HEAD, '/proj/headless.png': HEAD, '/proj/spin.gif': GIF })
+  on('tool.call', (_$, e) => ({ result: { type: 'image' }, isError: (e as { file_path: string }).file_path.includes('failed') }) as never)
+  for (const name of ['a.png', 'failed.png', 'spin.gif']) await $.tool.call({ tool: 'Read', file_path: `/proj/${name}` })
+  await $.tool.call({ tool: 'Read', file_path: '/proj/nested.png', tool_use_id: 'repl_1' })
+  await $.tool.call({ tool: 'Read', file_path: '/proj/headless.png', tool_use_id: 'toolu_cc_1' })
+  const ui = await $.ui.mount({ ...reply('a.png\n\nnested.png\n\nfailed.png\n\nspin.gif'), surface: 'terminal' })
+  const unread = await $.ui.mount({ ...reply('b.png\n\nheadless.png'), surface: 'terminal', requestId: 'm3' })
+  const other = await $.ui.mount({ ...reply('a.png'), surface: 'terminal', requestId: 'm2' })
+  await settle()
+  const drawn = async (of: typeof ui) => (await of.findAll({ type: 'Image' })).map(i => i.props.key)
+  const img = (name: string) => `img-${hash(name)}`
+  const show = { key: `show-${hash('a.png')}` }
+  const rest = [img('nested.png'), img('failed.png'), img('spin.gif')]
+  expect(await drawn(ui)).toEqual(rest)
+  expect(await drawn(unread)).toEqual([img('b.png'), img('headless.png')])
+  expect(await ui.find({ key: `show-${hash('nested.png')}` })).toBe(undefined)
+  expect((await ui.find(show))?.text).toBe('▸ show')
+  expect(await ui.find({ key: `show-${hash('spin.gif')}` })).toBe(undefined)
+  await ui.press(show)
+  expect(await drawn(ui)).toEqual([img('a.png'), ...rest])
+  expect(await ui.find({ key: `open-${hash('a.png')}` })).toBeTruthy()
+  expect((await ui.find(show))?.text).toBe('▾ hide')
+  expect(await drawn(other)).toEqual([]) // each reply apart
+  await ui.press(show)
+  expect(await drawn(ui)).toEqual(rest)
+  await ui.unmount()
+  await unread.unmount()
+  await other.unmount()
+})

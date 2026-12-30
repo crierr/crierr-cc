@@ -3,6 +3,6 @@ export type Shot = { file: string; width: number; height: number; generation: nu
 
 declare module 'claude-code' {
   interface PluginState {
-    'image-inline': { shots: Shaped<Record<string, Shot>>; allowed: Shaped<Record<string, true>>; large: Shaped<Record<string, boolean>> }
+    'image-inline': { shots: Shaped<Record<string, Shot>>; allowed: Shaped<Record<string, true>>; large: Shaped<Record<string, boolean>>; seen: Shaped<Record<string, true>>; shown: Shaped<Record<string, boolean>> }
   }
 }
